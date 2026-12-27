@@ -15,6 +15,7 @@ import com.asmusic.expressive.ui.port.ImportSaveRequestUi
 import com.asmusic.expressive.ui.port.ImportStageUi
 import com.asmusic.expressive.ui.port.ImportStepUi
 import com.asmusic.expressive.ui.port.InteractiveImportFlowPort
+import com.asmusic.expressive.ui.port.LocalLibraryViewMode
 import com.asmusic.expressive.ui.port.LocalTagEditResultUi
 import com.asmusic.expressive.ui.port.PlaybackProgress
 import com.asmusic.expressive.ui.port.PlayerUiState
@@ -196,6 +197,8 @@ data class AppUiState(
     val preferences: UiPreferences = UiPreferences(),
     val playerExpanded: Boolean = false,
     val queueExpanded: Boolean = false,
+    /** 本地歌曲分区的临时展示方式；不写入偏好设置，进程重启后回到文件夹视图。 */
+    val localLibraryViewMode: LocalLibraryViewMode = LocalLibraryViewMode.Folders,
     val refreshToken: Int = 0,
     val message: String? = null,
     val downloadDialog: DownloadDialogState? = null,
@@ -267,6 +270,10 @@ class AppController(
         _state.update { current ->
             current.copy(backStack = current.backStack.dropLast(1) + route, message = null)
         }
+    }
+
+    fun setLocalLibraryViewMode(mode: LocalLibraryViewMode) {
+        _state.update { if (it.localLibraryViewMode == mode) it else it.copy(localLibraryViewMode = mode) }
     }
 
     /** 沿目录面包屑返回：根面包屑回到本地入口，其余优先退回已打开过的目录，否则替换为对应目录页。 */

@@ -34,6 +34,9 @@ object FolderPlaylistMeta {
     const val KEY_ADAPT_STATUS = "folderAdaptStatus"
     const val KEY_ADAPT_TOTAL = "folderAdaptTotal"
     const val KEY_ADAPT_MATCHED = "folderAdaptMatched"
+
+    /** 联网匹配成功的受管歌曲文档 URI 列表（JSON 数组），用于与本地内嵌封面+歌词状态合并计算。 */
+    const val KEY_ADAPT_MATCHED_URIS = "folderAdaptOnlineMatchedUris"
     const val KEY_ADAPT_UPDATED_AT = "folderAdaptUpdatedAt"
 
     const val ADAPT_PENDING = "pending"

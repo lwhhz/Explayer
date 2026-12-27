@@ -149,6 +149,12 @@ private fun LazyListScope.localSection(scope: LibrarySectionScope) {
         item(key = "local-folders-header") {
             SectionHeader(
                 title = root.title.ifBlank { "本地音乐" },
+                beforeAction = {
+                    LocalViewModeToggle(
+                        mode = state.localLibraryViewMode,
+                        onModeChange = controller::setLocalLibraryViewMode,
+                    )
+                },
                 actionLabel = "播放全部",
                 onAction = { controller.playAll(root.allTracks) },
             )
@@ -160,6 +166,7 @@ private fun LazyListScope.localSection(scope: LibrarySectionScope) {
             state = state,
             emptyTitle = "没有找到本地音乐",
             emptyBody = "设备里暂时没有可扫描的音频文件。",
+            viewMode = state.localLibraryViewMode,
         )
     }
     if (data.hasPermission && root.totalSongCount == 0) {

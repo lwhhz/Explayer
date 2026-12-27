@@ -459,6 +459,7 @@ fun ShapedIconButton(
 fun SectionHeader(
     title: String,
     modifier: Modifier = Modifier,
+    beforeAction: (@Composable () -> Unit)? = null,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
 ) {
@@ -486,7 +487,12 @@ fun SectionHeader(
                 modifier = Modifier.weight(1f).semantics { heading() },
             )
         }
+        if (beforeAction != null) {
+            Spacer(Modifier.width(8.dp))
+            beforeAction()
+        }
         if (actionLabel != null && onAction != null) {
+            if (beforeAction != null) Spacer(Modifier.width(8.dp))
             FilledTonalButton(
                 onClick = onAction,
                 contentPadding =

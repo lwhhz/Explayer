@@ -225,6 +225,8 @@ fun LocalPlaylistDetailScreen(
         badges = badges,
         localPlaylistId = route.playlist.sourceId,
         playlistCoverKey = route.playlist.stableKey,
+        // 本地歌单里的歌曲都在本机，不需要再提供下载入口。
+        showDownload = false,
     )
 }
 
@@ -326,6 +328,7 @@ private fun DetailBody(
     localPlaylistId: String? = null,
     onlineEditablePlaylistId: Long? = null,
     playlistCoverKey: String? = null,
+    showDownload: Boolean = true,
 ) {
     Column(Modifier.fillMaxSize()) {
         DetailTopBar(title = topTitle, onBack = controller::back, actions = actions)
@@ -437,6 +440,7 @@ private fun DetailBody(
                                     stackActions = true,
                                     badges = badges,
                                     playlistCoverKey = playlistCoverKey,
+                                    showDownload = showDownload,
                                 )
                             }
                             LazyColumn(
@@ -482,6 +486,7 @@ private fun DetailBody(
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.md),
                                     badges = badges,
                                     playlistCoverKey = playlistCoverKey,
+                                    showDownload = showDownload,
                                 )
                             }
                             detailSupplementalItems(
@@ -596,6 +601,7 @@ private fun DetailHero(
     stackActions: Boolean = false,
     badges: List<BadgeSpec> = emptyList(),
     playlistCoverKey: String? = null,
+    showDownload: Boolean = true,
 ) {
     Column(
         modifier = modifier,
@@ -662,7 +668,7 @@ private fun DetailHero(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     DetailShuffleButton(detail, controller)
-                    DetailDownloadButton(detail, controller)
+                    if (showDownload) DetailDownloadButton(detail, controller)
                 }
             }
         } else {
@@ -673,7 +679,7 @@ private fun DetailHero(
             ) {
                 DetailPlayAllButton(detail, controller)
                 DetailShuffleButton(detail, controller)
-                DetailDownloadButton(detail, controller)
+                if (showDownload) DetailDownloadButton(detail, controller)
             }
         }
     }
@@ -766,11 +772,7 @@ private fun LazyListScope.detailSupplementalItems(
         }
     } else {
         item(key = "tracks-header") {
-            SectionHeader(
-                title = "歌曲 · ${detail.tracks.size}",
-                actionLabel = "播放",
-                onAction = { controller.playAll(detail.tracks) },
-            )
+            SectionHeader(title = "歌曲 · ${detail.tracks.size}")
         }
         val localTrackOrder = if (localPlaylistId != null) detail.tracks.map { it.key } else emptyList()
         val onlineTrackOrder = if (onlineEditablePlaylistId != null) detail.tracks.map { it.key } else emptyList()

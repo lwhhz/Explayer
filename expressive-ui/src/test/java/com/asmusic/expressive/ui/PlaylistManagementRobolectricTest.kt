@@ -1,9 +1,11 @@
 package com.asmusic.expressive.ui
 
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -132,6 +134,16 @@ class PlaylistManagementRobolectricTest {
         waitForText("夜航信号")
         waitForText("歌单")
         rule.onNodeWithContentDescription("本地歌单，仅保存在本机").assertExists()
+        rule.onNodeWithText("播放全部").assertExists()
+        val inDetailScroll = hasAnyAncestor(hasScrollAction())
+        assertTrue(
+            "本地歌单不应再出现下载按钮",
+            rule.onAllNodes(hasText("下载") and inDetailScroll).fetchSemanticsNodes().isEmpty(),
+        )
+        assertTrue(
+            "封面下方已有播放全部，歌曲列表标题不应再出现播放按钮",
+            rule.onAllNodes(hasText("播放") and inDetailScroll).fetchSemanticsNodes().isEmpty(),
+        )
     }
 
     @Test

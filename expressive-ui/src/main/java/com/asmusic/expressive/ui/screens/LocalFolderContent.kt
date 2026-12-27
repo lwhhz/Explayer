@@ -17,13 +17,20 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material3.ButtonGroup
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +54,7 @@ import com.asmusic.expressive.ui.design.LocalBottomOverlayInset
 import com.asmusic.expressive.ui.port.LocalFolderCrumbUi
 import com.asmusic.expressive.ui.port.LocalFolderEntryUi
 import com.asmusic.expressive.ui.port.LocalFolderPageUi
+import com.asmusic.expressive.ui.port.LocalLibraryViewMode
 import com.asmusic.expressive.ui.registry.LibrarySectionScope
 
 @Composable
@@ -98,6 +106,12 @@ fun LocalFolderScreen(
                         item(key = "local-folder-summary") {
                             SectionHeader(
                                 title = "${page.totalSongCount} 首歌曲",
+                                beforeAction = {
+                                    LocalViewModeToggle(
+                                        mode = state.localLibraryViewMode,
+                                        onModeChange = controller::setLocalLibraryViewMode,
+                                    )
+                                },
                                 actionLabel = "播放全部",
                                 onAction = { controller.playAll(page.allTracks) },
                             )
@@ -110,6 +124,7 @@ fun LocalFolderScreen(
                         state = state,
                         emptyTitle = "这个文件夹里没有可播放的歌曲",
                         emptyBody = "文件可能已被移动或删除，返回上一级或点击刷新重试。",
+                        viewMode = state.localLibraryViewMode,
                     )
                 }
             }
@@ -188,7 +203,7 @@ internal fun LocalFolderRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ShapedPanel(
-                shape = ExpressiveShapes.container("local-folder-icon-${folder.id}"),
+                shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.size(44.dp),
@@ -225,6 +240,57 @@ internal fun LocalFolderRow(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun LocalViewModeToggle(
+    mode: LocalLibraryViewMode,
+    onModeChange: (LocalLibraryViewMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    ButtonGroup(
+        overflowIndicator = {},
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LocalLibraryViewMode.entries.forEach { option ->
+            customItem(
+                buttonGroupContent = {
+                    val selected = mode == option
+                    ToggleButton(
+                        checked = selected,
+                        onCheckedChange = { checked -> if (checked && !selected) onModeChange(option) },
+                        modifier =
+                            Modifier
+                                .size(width = 40.dp, height = 40.dp)
+                                .semantics { contentDescription = option.label },
+                        colors =
+                            ToggleButtonDefaults.colors(
+                                checkedContainerColor = MaterialTheme.colorScheme.primary,
+                                checkedContentColor = MaterialTheme.colorScheme.onPrimary,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
+                        contentPadding = PaddingValues(0.dp),
+                    ) {
+                        Icon(
+                            imageVector =
+                                if (option == LocalLibraryViewMode.Folders) {
+                                    Icons.Rounded.Folder
+                                } else {
+                                    Icons.AutoMirrored.Rounded.QueueMusic
+                                },
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                },
+                menuContent = {},
+            )
+        }
+    }
+}
+
 internal fun LazyListScope.localFolderItems(
     page: LocalFolderPageUi,
     keyPrefix: String,
@@ -232,7 +298,27 @@ internal fun LazyListScope.localFolderItems(
     state: AppUiState,
     emptyTitle: String,
     emptyBody: String,
+    viewMode: LocalLibraryViewMode = LocalLibraryViewMode.Folders,
 ) {
+    if (viewMode == LocalLibraryViewMode.AllSongs) {
+        val tracks = page.allTracks
+        if (tracks.isNotEmpty()) {
+            items(tracks, key = { "$keyPrefix-all-track-${it.key}" }) { track ->
+                val current = state.player.current?.key == track.key
+                TrackRow(
+                    track = track,
+                    isCurrent = current,
+                    isPlaying = current && state.player.isPlaying,
+                    onClick = { controller.playFrom(tracks, track) },
+                )
+            }
+        } else {
+            item(key = "$keyPrefix-empty") {
+                EmptyBlock(title = emptyTitle, body = emptyBody)
+            }
+        }
+        return
+    }
     if (page.folders.isNotEmpty()) {
         item(key = "$keyPrefix-folders-title") {
             SectionHeader(title = "文件夹")
