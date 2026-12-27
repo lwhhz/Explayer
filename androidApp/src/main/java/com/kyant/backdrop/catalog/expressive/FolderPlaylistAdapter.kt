@@ -80,6 +80,7 @@ internal class FolderPlaylistAdapter(
             )
         }
         val results = ConcurrentHashMap<Int, AdaptResult>()
+        val previousOnlineMatched = FolderPlaylistMatchPolicy.matchedManagedUris(playlist.metadata, targets.map { it.second })
         val progressLock = Mutex()
         var done = 0
         var matched = 0
@@ -89,17 +90,21 @@ internal class FolderPlaylistAdapter(
                     targets
                         .map { (index, song) ->
                             async {
-                                permits.withPermit {
-                                    val result = adaptOne(song, stamps, forceFreshMisses)
-                                    results[index] = result
-                                    val snapshot =
-                                        progressLock.withLock {
-                                            done++
-                                            if (result.matched) matched++
-                                            Triple(done, matched, total)
-                                        }
-                                    onProgress(snapshot.first, snapshot.second, snapshot.third)
-                                }
+                                val result =
+                                    if (FolderPlaylistMatchPolicy.isLocallyComplete(song)) {
+                                        // Lyrico 等外部编辑已补齐内嵌封面与歌词：无需联网，直接计为已匹配。
+                                        AdaptResult(song, matched = true)
+                                    } else {
+                                        permits.withPermit { adaptOne(song, stamps, forceFreshMisses) }
+                                    }
+                                results[index] = result
+                                val snapshot =
+                                    progressLock.withLock {
+                                        done++
+                                        if (result.matched) matched++
+                                        Triple(done, matched, total)
+                                    }
+                                onProgress(snapshot.first, snapshot.second, snapshot.third)
                             }
                         }.awaitAll()
                 }
@@ -116,19 +121,27 @@ internal class FolderPlaylistAdapter(
             throw cancellation
         }
         val finalSongs = playlist.songs.mapIndexed { index, song -> results[index]?.song ?: song }
-        val finalMatched = results.values.count { it.matched }
-        val status =
-            when {
-                total == 0 || finalMatched == total -> FolderPlaylistMeta.ADAPT_COMPLETED
-                finalMatched > 0 -> FolderPlaylistMeta.ADAPT_PARTIAL
-                else -> FolderPlaylistMeta.ADAPT_UNMATCHED
+        val finalManaged = finalSongs.filter { isManaged(it, treeUri) }
+        val onlineMatchedUris =
+            buildSet {
+                for ((index, result) in results) {
+                    val original = playlist.songs[index]
+                    val locallyComplete = FolderPlaylistMatchPolicy.isLocallyComplete(original)
+                    when {
+                        locallyComplete && original.sourceId in previousOnlineMatched -> add(original.sourceId)
+                        !locallyComplete && result.matched -> add(original.sourceId)
+                    }
+                }
             }
+        val finalMatched = FolderPlaylistMatchPolicy.countMatched(finalManaged, onlineMatchedUris)
+        val status = FolderPlaylistMatchPolicy.statusFor(finalManaged.size, finalMatched)
         val finalMetadata =
             playlist.metadata +
                 mapOf(
                     FolderPlaylistMeta.KEY_ADAPT_STATUS to status,
-                    FolderPlaylistMeta.KEY_ADAPT_TOTAL to total.toString(),
+                    FolderPlaylistMeta.KEY_ADAPT_TOTAL to finalManaged.size.toString(),
                     FolderPlaylistMeta.KEY_ADAPT_MATCHED to finalMatched.toString(),
+                    FolderPlaylistMeta.KEY_ADAPT_MATCHED_URIS to FolderPlaylistMatchPolicy.encodeMatchedUris(onlineMatchedUris),
                     FolderPlaylistMeta.KEY_ADAPT_UPDATED_AT to now().toString(),
                 )
         val saved = replacePlaylist(playlist.id, finalSongs, finalMetadata)
@@ -141,7 +154,7 @@ internal class FolderPlaylistAdapter(
             }
         }
         return FolderAdaptationRun(
-            outcome = FolderAdaptationOutcome(songs = finalSongs, total = total, matched = finalMatched),
+            outcome = FolderAdaptationOutcome(songs = finalSongs, total = finalManaged.size, matched = finalMatched),
             status = status,
             saved = saved,
         )

@@ -353,8 +353,21 @@ class LegacyMusicAdapter(
             val updated = refreshFolderSongInPlaylist(playlist.songs, uri, tags, fingerprint) ?: continue
             val updatedSong = updated.first { it.platform == MusicPlatform.Local && it.sourceId == uri }
             trackCache[updatedSong.platformKey] = updatedSong
-            if (updated != playlist.songs) {
-                runCatching { bridge.replaceLocalPlaylistSongs(playlist.id, updated, playlist.metadata) }
+            val treeUri = FolderPlaylistMeta.treeUriOf(playlist.metadata)
+            val updatedMetadata =
+                if (treeUri != null) {
+                    FolderPlaylistMatchPolicy.reconcile(
+                        metadata = playlist.metadata,
+                        songs = updated,
+                        treeUri = treeUri,
+                        now = System.currentTimeMillis(),
+                        includeUnsettled = true,
+                    )
+                } else {
+                    playlist.metadata
+                }
+            if (updated != playlist.songs || updatedMetadata != playlist.metadata) {
+                runCatching { bridge.replaceLocalPlaylistSongs(playlist.id, updated, updatedMetadata) }
             }
         }
     }
@@ -1182,6 +1195,7 @@ class LegacyMusicAdapter(
                         .sortedBy { it.order }
                         .map { reconcileFolderPermission(it) }
                         .map { reconcileAdaptationState(it) }
+                        .map { reconcileFolderMatchState(it) }
                 locals.forEach(::maybeAutoAdapt)
                 return locals.map { local ->
                     val ui = local.toUi()
@@ -1195,6 +1209,21 @@ class LegacyMusicAdapter(
                 if (status != FolderPlaylistMeta.ADAPT_RUNNING) return local
                 if (adaptingPlaylists.contains(local.id)) return local
                 val metadata = local.metadata + (FolderPlaylistMeta.KEY_ADAPT_STATUS to FolderPlaylistMeta.ADAPT_PENDING)
+                safe(false) { bridge.updateLocalPlaylistMetadata(local.id, metadata) }
+                return local.copy(metadata = metadata)
+            }
+
+            /** 旧歌单可能已完成 Lyrico 补齐但状态仍停在未匹配：按当前歌曲重算并落盘。 */
+            private suspend fun reconcileFolderMatchState(local: LocalPlaylist): LocalPlaylist {
+                val treeUri = FolderPlaylistMeta.treeUriOf(local.metadata) ?: return local
+                val metadata =
+                    FolderPlaylistMatchPolicy.reconcile(
+                        metadata = local.metadata,
+                        songs = local.songs,
+                        treeUri = treeUri,
+                        now = System.currentTimeMillis(),
+                    )
+                if (metadata == local.metadata) return local
                 safe(false) { bridge.updateLocalPlaylistMetadata(local.id, metadata) }
                 return local.copy(metadata = metadata)
             }

@@ -201,6 +201,10 @@ class FolderPlaylistAdapterTest {
             assertEquals(FolderPlaylistMeta.ADAPT_PARTIAL, metadata[FolderPlaylistMeta.KEY_ADAPT_STATUS])
             assertEquals("2", metadata[FolderPlaylistMeta.KEY_ADAPT_TOTAL])
             assertEquals("1", metadata[FolderPlaylistMeta.KEY_ADAPT_MATCHED])
+            assertEquals(
+                setOf(uriA),
+                FolderPlaylistMatchPolicy.decodeMatchedUris(metadata[FolderPlaylistMeta.KEY_ADAPT_MATCHED_URIS]),
+            )
             assertEquals("5000", metadata[FolderPlaylistMeta.KEY_ADAPT_UPDATED_AT])
         }
 
@@ -310,6 +314,52 @@ class FolderPlaylistAdapterTest {
             assertEquals(FolderPlaylistMeta.ADAPT_FAILED, run.status)
             assertEquals(0, run.outcome.total)
             assertNull(recorder.replacedId)
+        }
+
+    @Test
+    fun locallyCompleteSongsSkipNetworkAndMarkPlaylistCompleted() =
+        runBlocking {
+            var matchCalls = 0
+            val recorder = Recorder()
+            val first = managedSong(uriA, "已补封面与歌词").copy(hasEmbeddedArtwork = true, hasEmbeddedLyrics = true)
+            val second = managedSong(uriB, "也已补齐").copy(hasEmbeddedArtwork = true, hasEmbeddedLyrics = true)
+            val run =
+                adapter(recorder = recorder, match = {
+                    matchCalls++
+                    error("本地已完整不应联网匹配")
+                }).adaptPlaylist(playlist(first, second))
+
+            assertEquals(0, matchCalls)
+            assertEquals(FolderPlaylistMeta.ADAPT_COMPLETED, run.status)
+            assertEquals(2, run.outcome.total)
+            assertEquals(2, run.outcome.matched)
+            val metadata = recorder.replacedMetadata.orEmpty()
+            assertEquals(FolderPlaylistMeta.ADAPT_COMPLETED, metadata[FolderPlaylistMeta.KEY_ADAPT_STATUS])
+            assertEquals("2", metadata[FolderPlaylistMeta.KEY_ADAPT_MATCHED])
+            assertTrue(FolderPlaylistMatchPolicy.decodeMatchedUris(metadata[FolderPlaylistMeta.KEY_ADAPT_MATCHED_URIS]).isEmpty())
+        }
+
+    @Test
+    fun locallyCompleteSongMixedWithUnmatchedOnlySearchesRemaining() =
+        runBlocking {
+            val searched = mutableListOf<String>()
+            val recorder = Recorder()
+            val complete = managedSong(uriA, "本地已完整").copy(hasEmbeddedArtwork = true, hasEmbeddedLyrics = true)
+            val missing = managedSong(uriB, "仍缺标签")
+            val run =
+                adapter(recorder = recorder, match = {
+                    searched += it.name
+                    null
+                }).adaptPlaylist(playlist(complete, missing))
+
+            assertEquals(listOf("仍缺标签"), searched)
+            assertEquals(FolderPlaylistMeta.ADAPT_PARTIAL, run.status)
+            assertEquals(2, run.outcome.total)
+            assertEquals(1, run.outcome.matched)
+            assertEquals(
+                "1",
+                recorder.replacedMetadata.orEmpty()[FolderPlaylistMeta.KEY_ADAPT_MATCHED],
+            )
         }
 
     @Test
