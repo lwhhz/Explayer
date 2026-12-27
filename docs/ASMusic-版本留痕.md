@@ -40,12 +40,12 @@
 
 ## 5. 如何复核一次改动
 
-```bash
+``bash
 git log --oneline                     # 看批次顺序
 git show --stat 293bdc8               # 看某个提交包含哪些文件
 git diff 293bdc8 HEAD -- app/src      # 只看某目录的累计改动
 git log -p -- androidApp/src/main/java/com/kyant/backdrop/catalog/MusicBridgeImpl.kt
-```
+``
 
 ## 6. 已知冲突（需要决策）
 
@@ -54,11 +54,11 @@ git log -p -- androidApp/src/main/java/com/kyant/backdrop/catalog/MusicBridgeImp
 
 两处说法相反。**2026-11-22 决定：三个 .so 保留入库**（完整性优先，仓库因此约 38 MB），`.gitattributes` 的注释已同步改为同一说法。若日后改为脚本获取：
 
-```bash
+``bash
 git rm --cached androidApp/src/main/jniLibs/arm64-v8a/libnode.so \
   androidApp/src/main/jniLibs/arm64-v8a/libnode_exec.so \
   androidApp/src/main/jniLibs/arm64-v8a/libc++_shared.so
-```
+``
 
 并在 `.gitignore` 增加对应规则、同步修正两处注释。需要你确认后再执行。
 
@@ -346,3 +346,4 @@ git rm --cached androidApp/src/main/jniLibs/arm64-v8a/libnode.so \
 
 - 2026-12-27：在 1.4.11（111）基础上将 `versionCode` 升至 112、`versionName` 升至 `1.4.12` 正式版，`README.md` 同步。汇总发布：心动模式开启提示、快捷页关闭按钮修复与退出后按最后播过的喜欢歌曲继续播放；歌手页「歌手操作」→「收藏歌单」以歌手名创建个人在线歌单并收录最多 50 首且顺序与歌手页一致；设置页音质改为「标准 / 极高 / 无损 / Hi-Res」；个人在线歌单删除同步网易云与约 10 秒撤销恢复；修正 `/api/playlist/remove` 请求体为 `ids: "[playlistId]"`。
 - 验证与发布：全量门禁通过（expressive-ui 45 套件 / 269 项、androidApp 92 套件 / 519 项，0 失败；ktlint 两模块、`verifyExpressiveBoundary` 通过）；清理后 `:androidApp:assembleRelease` 成功（R8 / lintVitalRelease 0 errors / 0 warnings）；`aapt2` 确认 `package=com.explayer.app`、`versionCode=112`、`versionName=1.4.12`、`native-code=arm64-v8a`，`zipalign -c 4` 与 v2 / v3 签名验证通过，证书沿用 `33485bc4280e2e76b67202626d2e480ee1d919ca6f2f83cd8684b05a26f356bd`；APK 25,124,468 B、SHA-256 `3BECD536D88426D1932B3AC7121D69BE1B826FB69126FFC330BC5DF7ECDBA67A`。已通过 `adb -s 3B15AV00WL600000 install -r` 覆盖安装到真机；提交并推送 `origin main` 与 tag `v1.4.12`，创建 Latest 正式 Release：https://github.com/lwhhz/Explayer/releases/tag/v1.4.12 。详见 Redesign 文档第 89 节。
+- 发布留痕：Release 提交 `eb93c75` 与 tag `v1.4.12`；源码快照 `Explayer-1.4.12-source.zip` 35,945,087 B、SHA-256 `57AED640559F3D699FAFC408067109D049A6660E727539750655E1362C3AC0DB`。

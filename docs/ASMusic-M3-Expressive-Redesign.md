@@ -34,7 +34,7 @@
 
 ## 3. 模块与页面结构
 
-```
+``
 expressive-ui/src/main/java/com/asmusic/expressive/ui/
 ├─ port/        MusicPorts.kt（端口契约）、FakeMusicPorts.kt（预览/测试假数据）
 ├─ design/      Theme.kt（品牌色/动态色、MotionScheme、减少动态）、CompositionLocals.kt
@@ -47,7 +47,7 @@ expressive-ui/src/main/java/com/asmusic/expressive/ui/
 androidApp/src/expressive/java/com/kyant/backdrop/catalog/expressive/
 ├─ ExpressiveActivity.kt   注册宿主、初始化运行时、系统减少动态、挂载 ExpressiveApp
 └─ LegacyMusicAdapter.kt   将 MusicBridge / MusicState 映射为 MusicPorts
-```
+``
 
 页面与路由：
 
@@ -86,7 +86,7 @@ androidApp/src/expressive/java/com/kyant/backdrop/catalog/expressive/
 
 已执行的自动化与构建验证：
 
-```bash
+``bash
 ./gradlew :expressive-ui:testDebugUnitTest          # 26/26 通过：AppController 7 + LyricsIndex/MotionPolicy 6 + Robolectric Compose 13
 ./gradlew :expressive-ui:verifyExpressiveBoundary   # 通过
 ./gradlew :expressive-ui:compileDebugAndroidTestKotlin  # 通过（设备测试 APK 可编译）
@@ -99,7 +99,7 @@ androidApp/src/expressive/java/com/kyant/backdrop/catalog/expressive/
 ./gradlew :androidApp:assembleClassicRelease        # 通过
 ./gradlew :androidApp:assembleExpressiveRelease     # 通过
 ./gradlew :baselineprofile:assembleNonMinifiedRelease  # 通过
-```
+``
 
 自动化测试覆盖说明：
 
@@ -1529,3 +1529,4 @@ classic 已废弃，不再作为性能或体验对照基线。
 - 在线歌单删除与撤销：`PlaylistCapabilityIds.DELETE` 仅对本人创建的在线歌单开放，`ExpressiveComposition` 贡献 `playlist-delete`（破坏性样式、二次确认）；`LegacyMusicAdapter` 删除前抓取名称与歌曲快照，删除成功后返回并展示约 10 秒带「撤销」的 Snackbar；撤销按原名称、原顺序重建（空歌单重建空歌单，非空不限 50 首）。跨层 `MusicBridge.deleteOnlinePlaylist` → `OnlinePlaylistRepository.delete` → `NeteaseDirect.deletePlaylist`，并修正网易云 `/api/playlist/remove` 请求体为 `ids: "[playlistId]"`（原 `id` 返回 `code=400 请求参数错误`），抽出 `neteasePlaylistDeletePayload` 与 `NeteasePlaylistDeletePayloadTest`。
 - 验证：全量门禁通过：`ktlintCheck`（expressive-ui、androidApp）、`verifyExpressiveBoundary`、`:expressive-ui:testDebugUnitTest`（45 套件 / 269 项，0 失败）、`:androidApp:testDebugUnitTest`（92 套件 / 519 项，0 失败）；清理后 `:androidApp:assembleRelease` 成功（R8 + `lintVitalRelease` 0 errors / 0 warnings）；`aapt2` 确认 `package=com.explayer.app`、`versionCode=112`、`versionName=1.4.12`、`native-code=arm64-v8a`；`zipalign -c 4` 通过，`apksigner` 确认 v2 / v3 签名通过，证书沿用 `33485bc4280e2e76b67202626d2e480ee1d919ca6f2f83cd8684b05a26f356bd`。APK 25,124,468 B、SHA-256 `3BECD536D88426D1932B3AC7121D69BE1B826FB69126FFC330BC5DF7ECDBA67A`。
 - 真机与发布：Release APK 已通过 `adb -s 3B15AV00WL600000 install -r` 覆盖安装到真机；在线歌单删除与撤销已在真机用「Skye Newman」实测通过（38 首、顺序一致）。提交并推送 `origin main` 与 tag `v1.4.12`，创建 Latest 正式 GitHub Release：https://github.com/lwhhz/Explayer/releases/tag/v1.4.12 ，上传 APK、源码快照与 `SHA256SUMS.txt`。
+- 发布留痕：Release 提交 `eb93c75` 与 tag `v1.4.12`；`dist/Explayer-1.4.12-source.zip` 35,945,087 B、SHA-256 `57AED640559F3D699FAFC408067109D049A6660E727539750655E1362C3AC0DB`，`dist/SHA256SUMS.txt` 已同步 APK 与源码快照校验值。
