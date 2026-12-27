@@ -22,8 +22,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -63,13 +64,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.asmusic.expressive.ui.design.AppSpacing
@@ -82,17 +83,9 @@ import com.asmusic.expressive.ui.port.TrackUi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-private enum class CommentSortUi(
-    val label: String,
-) {
-    Recommended("推荐"),
-    Hottest("最热"),
-    Latest("最新"),
-}
-
 /**
- * Full song comment sheet: recommendation/hottest/latest sorting, pagination, like/unlike,
- * threaded replies, publish, delete own comment and a login-aware composer.
+ * Full song comment sheet: hottest/latest sorting, pagination, like/unlike, threaded replies,
+ * publish, delete own comment and a login-aware composer.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -108,9 +101,10 @@ fun CommentsSheet(
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
-    val listState = rememberLazyListState()
 
-    var sort by rememberSaveable(track.key) { mutableStateOf(CommentSortUi.Recommended) }
+    var sort by rememberSaveable(track.key) { mutableStateOf(CommentSortUi.Hottest) }
+    // 每个排序使用独立的 LazyListState：切回「最热」时不会沿用「最新」的锚点条目或滚动位置。
+    val listState = remember(track.key, sort) { LazyListState() }
     var hotComments by remember(track.key) { mutableStateOf<List<CommentUi>>(emptyList()) }
     var latestComments by remember(track.key) { mutableStateOf<List<CommentUi>>(emptyList()) }
     var total by remember(track.key) { mutableIntStateOf(0) }
@@ -272,6 +266,8 @@ fun CommentsSheet(
                     } else {
                         refreshKey++
                     }
+                    // 新发布的评论先出现在「最新」顶部，避免在「最热」排序里被淹没。
+                    sort = CommentSortUi.Latest
                     total += 1
                     onMessage("评论已发布")
                 } else {
@@ -326,12 +322,9 @@ fun CommentsSheet(
 
     val visibleComments =
         remember(sort, hotComments, latestComments) {
-            when (sort) {
-                CommentSortUi.Recommended -> (hotComments + latestComments).distinctBy { it.id }
-                CommentSortUi.Hottest -> (hotComments + latestComments).distinctBy { it.id }.sortedByDescending { it.liked }
-                CommentSortUi.Latest -> latestComments.sortedByDescending { it.timeMs }
-            }
+            CommentListPolicy.visible(sort, hotComments, latestComments)
         }
+    val hotCommentIds = remember(hotComments) { hotComments.map { it.id }.toSet() }
 
     // Do NOT put a height modifier on ModalBottomSheet itself: the sheet surface is anchored
     // from the top of its dialog window, so `fillMaxHeight(0.94f)` leaves a transparent strip
@@ -403,20 +396,23 @@ fun CommentsSheet(
                             .padding(horizontal = AppSpacing.md, vertical = 2.dp),
                 )
             }
-            HorizontalDivider(Modifier.padding(top = 4.dp))
+            Spacer(Modifier.height(6.dp))
 
             when {
                 threadParent != null -> {
                     val parent = threadParent ?: return@Column
                     LazyColumn(
                         modifier = Modifier.fillMaxWidth().weight(1f),
-                        contentPadding = PaddingValues(bottom = 8.dp),
+                        contentPadding = PaddingValues(start = AppSpacing.sm, end = AppSpacing.sm, bottom = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         item(key = "parent-${parent.id}") {
                             CommentRow(
                                 comment = parent,
                                 currentUserId = comments.currentUserId,
                                 showDelete = parent.userId != 0L && parent.userId == comments.currentUserId,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                shape = RoundedCornerShape(26.dp),
                                 onLike = { toggleLike(parent) },
                                 onReply = {
                                     composerReply = null
@@ -424,9 +420,6 @@ fun CommentsSheet(
                                 },
                                 onDelete = { pendingDelete = parent },
                             )
-                        }
-                        item(key = "reply-divider") {
-                            HorizontalDivider(Modifier.padding(horizontal = AppSpacing.md))
                         }
                         when {
                             repliesLoading -> {
@@ -467,7 +460,7 @@ fun CommentsSheet(
                             }
 
                             else -> {
-                                items(replies, key = { "reply-${it.id}" }) { reply ->
+                                itemsIndexed(replies, key = { _, reply -> "reply-${reply.id}" }) { index, reply ->
                                     val repeatsParentQuote =
                                         reply.replyToUser == parent.user &&
                                             reply.replyToContent?.trim() == parent.content.trim()
@@ -476,6 +469,8 @@ fun CommentsSheet(
                                         currentUserId = comments.currentUserId,
                                         showDelete = reply.userId != 0L && reply.userId == comments.currentUserId,
                                         hideQuote = repeatsParentQuote,
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        shape = commentSegmentShape(index, replies.size),
                                         onClick = {
                                             composerReply = reply
                                             runCatching { focusRequester.requestFocus() }
@@ -487,7 +482,6 @@ fun CommentsSheet(
                                         },
                                         onDelete = { pendingDelete = reply },
                                     )
-                                    HorizontalDivider(Modifier.padding(horizontal = AppSpacing.md))
                                 }
                             }
                         }
@@ -520,24 +514,34 @@ fun CommentsSheet(
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxWidth().weight(1f),
-                        contentPadding = PaddingValues(bottom = 8.dp),
+                        contentPadding = PaddingValues(start = AppSpacing.sm, end = AppSpacing.sm, top = 2.dp, bottom = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        items(visibleComments, key = { "comment-${it.id}" }) { comment ->
+                        itemsIndexed(
+                            items = visibleComments,
+                            key = { _, comment -> "comment-${comment.id}" },
+                        ) { index, comment ->
                             CommentRow(
                                 comment = comment,
                                 currentUserId = comments.currentUserId,
                                 showDelete = comment.userId != 0L && comment.userId == comments.currentUserId,
+                                isHot = sort == CommentSortUi.Hottest && comment.id in hotCommentIds,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                shape = commentSegmentShape(index, visibleComments.size),
                                 onClick = { openThread(comment) },
                                 onLike = { toggleLike(comment) },
                                 onReply = { openThread(comment) },
                                 onDelete = { pendingDelete = comment },
                             )
-                            HorizontalDivider(Modifier.padding(horizontal = AppSpacing.md))
                         }
                         if (hasMore) {
                             item(key = "load-more") {
                                 Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
-                                    TextButton(onClick = ::loadMore, enabled = !loadingMore) {
+                                    FilledTonalButton(
+                                        onClick = ::loadMore,
+                                        enabled = !loadingMore,
+                                        shape = RoundedCornerShape(50),
+                                    ) {
                                         if (loadingMore) {
                                             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                                             Spacer(Modifier.width(8.dp))
@@ -658,12 +662,27 @@ fun CommentsSheet(
     }
 }
 
+/** Expressive 分段列表形状：首尾大圆角、中间 6dp 细圆角，条目之间用 4dp 间隙分组。 */
+private fun commentSegmentShape(
+    index: Int,
+    count: Int,
+): Shape =
+    when {
+        count <= 1 -> RoundedCornerShape(26.dp)
+        index == 0 -> RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
+        index == count - 1 -> RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 26.dp, bottomEnd = 26.dp)
+        else -> RoundedCornerShape(6.dp)
+    }
+
 @Composable
 private fun CommentRow(
     comment: CommentUi,
     currentUserId: Long,
     showDelete: Boolean,
+    containerColor: Color,
+    shape: Shape,
     hideQuote: Boolean = false,
+    isHot: Boolean = false,
     onClick: (() -> Unit)? = null,
     onLike: () -> Unit,
     onReply: () -> Unit,
@@ -671,89 +690,119 @@ private fun CommentRow(
 ) {
     val content = remember(comment.content) { comment.content.trim() }
     val quoteContent = remember(comment.replyToUser, comment.replyToContent) { comment.replyToContent?.trim() }
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .then(
-                    if (onClick != null) {
-                        Modifier.clickable(onClick = onClick)
-                    } else {
-                        Modifier
-                    },
-                ).padding(start = AppSpacing.md, end = AppSpacing.xs, top = 10.dp, bottom = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = shape,
+        color = containerColor,
+        contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
-        CoverArt(
-            url = comment.avatarUrl,
-            contentDescription = null,
-            modifier = Modifier.size(40.dp),
-            shape = ExpressiveShapes.avatar("comment-${comment.id}-${comment.user}").toExpressiveShape(),
-            edgeDp = 128,
-        )
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = if (comment.userId != 0L && comment.userId == currentUserId) "${comment.user}（我）" else comment.user,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (comment.time.isNotBlank()) {
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = comment.time,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                    )
-                }
-            }
-            Spacer(Modifier.height(3.dp))
-            Text(
-                text = content,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .then(
+                        if (onClick != null) {
+                            Modifier.clickable(onClick = onClick)
+                        } else {
+                            Modifier
+                        },
+                    ).padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            CoverArt(
+                url = comment.avatarUrl,
+                contentDescription = null,
+                modifier = Modifier.size(44.dp),
+                shape = ExpressiveShapes.avatar("comment-${comment.id}-${comment.user}").toExpressiveShape(),
+                edgeDp = 144,
             )
-            if (!hideQuote && comment.replyToUser != null && quoteContent != null) {
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.Top) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text =
+                                if (comment.userId != 0L && comment.userId == currentUserId) {
+                                    "${comment.user}（我）"
+                                } else {
+                                    comment.user
+                                },
+                            style = MaterialTheme.typography.titleSmallEmphasized,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (comment.time.isNotBlank()) {
+                            Text(
+                                text = comment.time,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    if (isHot) {
+                        Surface(
+                            shape = MaterialShapes.Cookie4Sided.toShape(),
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                        ) {
+                            Text(
+                                text = "热评",
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
                 Spacer(Modifier.height(6.dp))
-                Surface(
-                    shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomEnd = 12.dp, bottomStart = 4.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                ) {
-                    Text(
-                        text = "回复 @${comment.replyToUser}：$quoteContent",
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            Spacer(Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                CommentTextAction(
-                    icon = Icons.Rounded.ChatBubbleOutline,
-                    label = if (comment.replyCount > 0) "${comment.replyCount} 条回复" else "回复",
-                    onClick = onReply,
+                Text(
+                    text = content,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
-                if (showDelete) {
+                if (!hideQuote && comment.replyToUser != null && quoteContent != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomEnd = 16.dp, bottomStart = 4.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    ) {
+                        Text(
+                            text = "回复 @${comment.replyToUser}：$quoteContent",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     CommentTextAction(
-                        icon = Icons.Rounded.Delete,
-                        label = "删除",
-                        onClick = onDelete,
+                        icon = Icons.Rounded.ChatBubbleOutline,
+                        label = if (comment.replyCount > 0) "${comment.replyCount} 条回复" else "回复",
+                        onClick = onReply,
                     )
+                    if (showDelete) {
+                        CommentTextAction(
+                            icon = Icons.Rounded.Delete,
+                            label = "删除",
+                            onClick = onDelete,
+                        )
+                    }
                 }
             }
+            CommentLikeAction(
+                liked = comment.liked,
+                likedByMe = comment.likedByMe,
+                onLike = onLike,
+            )
         }
-        CommentLikeAction(
-            liked = comment.liked,
-            likedByMe = comment.likedByMe,
-            onLike = onLike,
-        )
     }
 }
 
@@ -767,9 +816,10 @@ private fun CommentTextAction(
         modifier =
             Modifier
                 .heightIn(min = 36.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(50))
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
                 .clickable(role = Role.Button, onClick = onClick)
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -778,7 +828,7 @@ private fun CommentTextAction(
             modifier = Modifier.size(16.dp),
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Spacer(Modifier.width(4.dp))
+        Spacer(Modifier.width(5.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
@@ -794,26 +844,37 @@ private fun CommentLikeAction(
     likedByMe: Boolean,
     onLike: () -> Unit,
 ) {
-    val tint = if (likedByMe) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    val tint =
+        if (likedByMe) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        }
+    val pillColor =
+        if (likedByMe) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        }
     Column(
         modifier =
             Modifier
-                .widthIn(min = 48.dp)
-                .clip(MaterialShapes.Cookie4Sided.toShape())
-                .background(if (likedByMe) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f) else Color.Transparent)
+                .widthIn(min = 52.dp)
+                .clip(RoundedCornerShape(50))
+                .background(pillColor)
                 .clickable(
                     role = Role.Button,
                     onClickLabel = if (likedByMe) "取消点赞" else "点赞",
                     onClick = onLike,
                 ).semantics { contentDescription = if (likedByMe) "取消点赞" else "点赞" }
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 10.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(
             imageVector = if (likedByMe) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
             contentDescription = null,
             tint = tint,
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier.size(20.dp),
         )
         Spacer(Modifier.height(2.dp))
         Text(

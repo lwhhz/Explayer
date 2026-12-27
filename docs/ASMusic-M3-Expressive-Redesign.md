@@ -1455,3 +1455,17 @@ classic 已废弃，不再作为性能或体验对照基线。
   - 新增端口文件 `AudioInfoPort.kt`，`MusicPorts` / `FakeMusicPorts` 注入音频信息端口，界面不直接触碰宿主实现；未改动任何设置默认值。
 - 测试与验证：新增 `AudioFormatFormatterTest` 4 项（格式化、编码归一化、未知占位、合并优先级）、`LegacyAudioAnalyzerTest` 1 项（PCM 格式发布/reset/浮点/无效清空）、`AudioInfoMapperTest` 2 项（本地完整标签与 5 阶段链路、在线加载与就绪）；更新 `LocalTagDataTest`（位深 24 / 编码 FLAC）与 `ExpressiveAppRobolectricTest`（标签位于暂停键上方、点击弹窗、字段展示、左右滑动切换 Signal Path 五节点与 tab 回切、关闭；原布局居中用例改为在封面与音频标签之间居中）。完整门禁通过：`:expressive-ui:ktlintCheck`、`:androidApp:ktlintCheck`、`:expressive-ui:verifyExpressiveBoundary`、`:expressive-ui:testDebugUnitTest`（40 套件 / 244 项，0 失败）、`:androidApp:testDebugUnitTest`（89 套件 / 498 项，0 失败）、`:androidApp:assembleRelease`（含 JNI C++ 编译、R8 + `lintVitalRelease` 0 errors / 0 warnings），`libtaglib_bridge.so` 的 ELF LOAD 对齐 0x4000。`aapt2` 确认 `package=com.explayer.app`、`versionCode=108`、`versionName=1.4.9-pre.3`、`application-label=Explayer`、`native-code=arm64-v8a`；`zipalign -c 4` 与 v2 / v3 签名通过，证书沿用 `33485bc4280e2e76b67202626d2e480ee1d919ca6f2f83cd8684b05a26f356bd`。
 - 产物与留痕：`dist/Explayer-1.4.9-pre.3-arm64.apk` 25,111,976 B、SHA-256 `15e69001205597aca5490fc963e0af51638ae3684b12cfc674c7c504c4d93bec`；本地提交并创建本地 tag `v1.4.9-pre.3`，更新 `dist/RELEASE_NOTES.md`、`dist/SHA256SUMS.txt` 与本地源码快照；未推送 GitHub。
+
+## 83. Explayer 1.4.9-pre.4 本地构建（评论区排序修复与 Expressive 列表重做）
+
+- 版本与范围：在 1.4.9-pre.3（108）基础上将 `versionCode` 升至 109、`versionName` 升至 `1.4.9-pre.4`，`README.md` 同步；仅本地构建、本地提交与本地 tag，不推送 GitHub。
+- 排序缺陷修复：
+  - 根因：评论区排序切换共享同一个 `LazyListState`，Compose `LazyColumn` 在条目重排后会按 key 保持原先可见的首条评论为滚动锚点，导致从“最新”切回“最热/推荐”时仍停留在最新评论位置，必须关闭评论区重建列表才恢复。
+  - 修复：抽出 `CommentListPolicy` 纯逻辑统一计算可见列表；每个排序使用独立的 `LazyListState`（`remember(track.key, sort) { LazyListState() }`），切换排序即从顶部展示对应顺序；发布新评论后切换到“最新”，确保自己的评论立即可见。
+  - 去掉“推荐评论”：`CommentSortUi` 仅保留“最热”（默认）与“最新”，最热按合并去重后的点赞数排序（同赞按时间），最新按发布时间排序。
+- Expressive 评论列表改造（对照 Android-MD3-Knowledge 的 Expressive 列表与卡片规范）：
+  - 取消逐条分割线，改为分段圆角列表：首尾条目 26dp 外圆角、中间条目 6dp 内圆角，条目间 4dp 分组间隙，使用 `surfaceContainerHigh` 容器色；回复线程同样改为分段卡片，父评论使用 `surfaceContainerHighest` + 26dp 圆角。
+  - 评论行重排：44dp MaterialShapes 头像、`titleSmallEmphasized` 用户名、时间独立成行、`bodyLarge` 正文、圆角引用块；最热列表中的接口热评显示 Cookie4Sided 形状“热评”小徽标（tertiaryContainer）。
+  - 操作控件改为 Expressive 药丸：点赞为 52dp 竖排胶囊（已赞使用 `primaryContainer` / `onPrimaryContainer`，未赞使用 `surfaceContainerLow`），回复与删除为圆角胶囊按钮；“加载更多评论”改为 `FilledTonalButton` 药丸按钮。
+- 测试与验证：新增 `CommentListPolicyTest` 4 项（仅保留最热/最新、最热去重并按赞排序、最新按时间排序、切回最热不保持最新顺序）；扩展 `ExpressiveAppRobolectricTest` 校验无“推荐”入口、默认最热顺序、点“最新”顺序反转、再点“最热”恢复且无需重开弹窗，以及发布评论后可见。完整门禁通过：ktlint、`verifyExpressiveBoundary`、`:expressive-ui:testDebugUnitTest`（41 套件 / 248 项，0 失败）、`:androidApp:testDebugUnitTest`（89 套件 / 498 项，0 失败）、`:androidApp:assembleRelease`（R8 + `lintVitalRelease` 0 errors / 0 warnings）。`aapt2` 确认 `package=com.explayer.app`、`versionCode=109`、`versionName=1.4.9-pre.4`、`application-label=Explayer`、`native-code=arm64-v8a`；`zipalign -c 4` 与 v2 / v3 签名通过，证书沿用 `33485bc4280e2e76b67202626d2e480ee1d919ca6f2f83cd8684b05a26f356bd`。
+- 产物与留痕：`dist/Explayer-1.4.9-pre.4-arm64.apk` 25,114,068 B、SHA-256 `f12fcc7c2c6b4d85967955db160cd3e846676454057a2fa52bf7b205afd65b96`；本地提交并创建本地 tag `v1.4.9-pre.4`，更新 `dist/RELEASE_NOTES.md`、`dist/SHA256SUMS.txt` 与本地源码快照；未推送 GitHub。

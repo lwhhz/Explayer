@@ -1108,6 +1108,32 @@ class ExpressiveAppRobolectricTest {
         waitForText("这一页的版式和状态用于预览。")
         waitForText("最热")
         waitForText("最新")
+        assertEquals(
+            "推荐与最热共用评论源，不应保留推荐入口",
+            0,
+            rule.onAllNodesWithText("推荐").fetchSemanticsNodes().size,
+        )
+
+        fun commentTop(text: String): Float =
+            rule
+                .onNodeWithText(text)
+                .fetchSemanticsNode()
+                .boundsInRoot.top
+
+        assertTrue(
+            "默认最热应按点赞排序",
+            commentTop("这一页的版式和状态用于预览。") < commentTop("实际内容来自现有音乐服务。"),
+        )
+        rule.onNodeWithText("最新").performClick()
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.mainClock.advanceTimeBy(64)
+            commentTop("实际内容来自现有音乐服务。") < commentTop("这一页的版式和状态用于预览。")
+        }
+        rule.onNodeWithText("最热").performClick()
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.mainClock.advanceTimeBy(64)
+            commentTop("这一页的版式和状态用于预览。") < commentTop("实际内容来自现有音乐服务。")
+        }
 
         rule.onNode(hasSetTextAction()).performTextInput("测试评论")
         rule.onNodeWithContentDescription("发送评论").performClick()
