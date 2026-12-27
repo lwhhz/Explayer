@@ -27,6 +27,8 @@ internal data class LocalTagData(
     val durationMs: Long = 0L,
     val bitrateKbps: Int = 0,
     val sampleRateHz: Int = 0,
+    val bitDepth: Int = 0,
+    val codec: String? = null,
     val channels: Int = 0,
     val hasArtwork: Boolean = false,
     val hasLyrics: Boolean = false,
@@ -55,6 +57,8 @@ internal data class LocalTagData(
             .put("durationMs", durationMs)
             .put("bitrateKbps", bitrateKbps)
             .put("sampleRateHz", sampleRateHz)
+            .put("bitDepth", bitDepth)
+            .put("codec", codec.orEmpty())
             .put("channels", channels)
             .put("hasArtwork", hasArtwork)
             .put("hasLyrics", hasLyrics)
@@ -89,6 +93,8 @@ internal data class LocalTagData(
                 durationMs = json.optLong("durationMs", 0L).coerceAtLeast(0L),
                 bitrateKbps = json.optInt("bitrateKbps", 0).coerceAtLeast(0),
                 sampleRateHz = json.optInt("sampleRateHz", 0).coerceAtLeast(0),
+                bitDepth = json.optInt("bitDepth", 0).coerceAtLeast(0),
+                codec = json.textOrNull("codec"),
                 channels = json.optInt("channels", 0).coerceAtLeast(0),
                 hasArtwork = json.optBoolean("hasArtwork", false),
                 hasLyrics = json.optBoolean("hasLyrics", false),
@@ -106,4 +112,4 @@ internal fun localFileFingerprint(
     modifiedMs: Long,
 ): String = "${sizeBytes.coerceAtLeast(0L)}:${modifiedMs.coerceAtLeast(0L)}"
 
-internal const val LOCAL_TAG_SNAPSHOT_VERSION = 2
+internal const val LOCAL_TAG_SNAPSHOT_VERSION = 3

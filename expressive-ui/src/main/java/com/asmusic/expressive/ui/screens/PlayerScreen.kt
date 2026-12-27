@@ -64,6 +64,7 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -108,6 +109,7 @@ import com.asmusic.expressive.ui.AppController
 import com.asmusic.expressive.ui.AppRoute
 import com.asmusic.expressive.ui.AppUiState
 import com.asmusic.expressive.ui.components.AmllImmersiveLyrics
+import com.asmusic.expressive.ui.components.AudioFormatTag
 import com.asmusic.expressive.ui.components.CommentsSheet
 import com.asmusic.expressive.ui.components.CoverArt
 import com.asmusic.expressive.ui.components.EmptyBlock
@@ -115,6 +117,7 @@ import com.asmusic.expressive.ui.components.ErrorBlock
 import com.asmusic.expressive.ui.components.ExpressivePlayButton
 import com.asmusic.expressive.ui.components.LoadingBlock
 import com.asmusic.expressive.ui.components.ShapedIconButton
+import com.asmusic.expressive.ui.components.TrackAudioInfoDialog
 import com.asmusic.expressive.ui.components.TrackRow
 import com.asmusic.expressive.ui.design.AppSpacing
 import com.asmusic.expressive.ui.design.ExpressiveShapes
@@ -228,11 +231,14 @@ private fun PlayerScreenContent(
     val surfaceColor = MaterialTheme.colorScheme.surface
     SideEffect { onSurfaceColorChange?.invoke(surfaceColor) }
     val lyricsLoad = rememberLoad("player-lyrics", track.key) { controller.ports.lyrics.lyrics(track) }
+    val audioInfo by controller.ports.audioInfo.info
+        .collectAsState()
     // Keep the lyrics sheet open when skipping from its own transport controls so the new track
     // loads in place and the previous/next shapes can morph.
     var lyricsOpen by remember { mutableStateOf(false) }
     var shapePickerOpen by remember(track.key) { mutableStateOf(false) }
     var commentsOpen by remember(track.key) { mutableStateOf(false) }
+    var audioInfoOpen by remember { mutableStateOf(false) }
     var sidePanelBackProgress by remember { mutableFloatStateOf(0f) }
     val reduceMotion = LocalReduceMotion.current
     // Swipe down from the top bar to collapse the player, matching the bottom-dock swipe-up open.
@@ -577,6 +583,14 @@ private fun PlayerScreenContent(
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             Spacer(Modifier.height(6.dp))
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                AudioFormatTag(
+                                    trackKey = track.key,
+                                    audioInfo = audioInfo,
+                                    onClick = { audioInfoOpen = true },
+                                )
+                            }
+                            Spacer(Modifier.height(6.dp))
                             PlaybackCapsule(
                                 isPlaying = player.isPlaying,
                                 positionMs = position,
@@ -661,6 +675,12 @@ private fun PlayerScreenContent(
                                         .fillMaxWidth(),
                             )
                         }
+                        AudioFormatTag(
+                            trackKey = track.key,
+                            audioInfo = audioInfo,
+                            onClick = { audioInfoOpen = true },
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
                         PlaybackCapsule(
                             isPlaying = player.isPlaying,
                             positionMs = position,
@@ -705,6 +725,13 @@ private fun PlayerScreenContent(
                         shapePickerOpen = false
                     },
                     onDismiss = { shapePickerOpen = false },
+                )
+            }
+            if (audioInfoOpen) {
+                TrackAudioInfoDialog(
+                    trackKey = track.key,
+                    audioInfo = audioInfo,
+                    onDismiss = { audioInfoOpen = false },
                 )
             }
         }

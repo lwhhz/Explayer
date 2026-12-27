@@ -20,7 +20,7 @@ class LocalTagDataTest {
                  "genre":"流行","composer":"曲","lyricist":"词","comment":"备注","lyrics":"[00:01.00]你好",
                  "hasLyrics":true,"isrc":"ISRC","bpm":"128","date":"2024-05-01","year":"2024",
                  "trackNumber":"3","trackTotal":"12","discNumber":"2","discTotal":"2",
-                 "durationMs":213000,"bitrateKbps":999,"sampleRateHz":48000,"channels":2,
+                 "durationMs":213000,"bitrateKbps":999,"sampleRateHz":48000,"bitDepth":24,"codec":"FLAC","channels":2,
                  "hasArtwork":true,"artworkMime":"image/jpeg","artworkSize":4096}
                 """.trimIndent(),
             )!!
@@ -36,6 +36,8 @@ class LocalTagDataTest {
         assertEquals(213_000L, parsed.durationMs)
         assertEquals(999, parsed.bitrateKbps)
         assertEquals(48_000, parsed.sampleRateHz)
+        assertEquals(24, parsed.bitDepth)
+        assertEquals("FLAC", parsed.codec)
         assertEquals(2, parsed.channels)
         assertTrue(parsed.hasArtwork)
         assertTrue(parsed.hasLyrics)
@@ -55,10 +57,21 @@ class LocalTagDataTest {
 
     @Test
     fun snapshotJsonRoundTripOmitsHeavyLyricsAndKeepsFlags() {
-        val original = LocalTagData(title = "标题", artist = "歌手", lyrics = "很长的歌词", hasLyrics = true, hasArtwork = true)
+        val original =
+            LocalTagData(
+                title = "标题",
+                artist = "歌手",
+                lyrics = "很长的歌词",
+                bitDepth = 24,
+                codec = "FLAC",
+                hasLyrics = true,
+                hasArtwork = true,
+            )
         val light = LocalTagData.fromJson(org.json.JSONObject(original.toJson(includeLyrics = false).toString()))
         assertEquals("标题", light.title)
         assertEquals("歌手", light.artist)
+        assertEquals(24, light.bitDepth)
+        assertEquals("FLAC", light.codec)
         assertNull(light.lyrics)
         assertTrue(light.hasLyrics)
         assertTrue(light.hasArtwork)

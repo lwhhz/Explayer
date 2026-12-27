@@ -32,6 +32,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.dp
 import com.asmusic.expressive.ui.port.ArtworkPort
 import com.asmusic.expressive.ui.port.CatalogPort
@@ -1404,7 +1405,7 @@ class ExpressiveAppRobolectricTest {
     }
 
     @Test
-    fun playerStageIsCenteredBetweenCoverAndPlaybackCapsule() {
+    fun playerStageIsCenteredBetweenCoverAndAudioTag() {
         val seed = FakeMusicState()
         mount(fakePorts(seed))
         waitForText("每日精选")
@@ -1415,16 +1416,60 @@ class ExpressiveAppRobolectricTest {
 
         val cover = rule.onNodeWithContentDescription("夜航信号 封面").fetchSemanticsNode().boundsInRoot
         val previous = rule.onNodeWithContentDescription("上一首").fetchSemanticsNode().boundsInRoot
-        val capsule = rule.onNodeWithContentDescription("暂停").fetchSemanticsNode().boundsInRoot
+        val tag =
+            rule
+                .onNodeWithContentDescription("查看音频信息", substring = true)
+                .fetchSemanticsNode()
+                .boundsInRoot
         val gapAbove = previous.top - cover.bottom
-        val gapBelow = capsule.top - previous.bottom
+        val gapBelow = tag.top - previous.bottom
         assertEquals(
-            "skip/credits group should be vertically centered between cover and capsule",
+            "skip/credits group should be vertically centered between cover and audio tag",
             gapAbove,
             gapBelow,
             4f,
         )
         assertTrue("expected visible spacing above the stage, got $gapAbove", gapAbove > 24f)
+    }
+
+    @Test
+    fun playerAudioTagShowsFormatAndOpensSwipeableTagSignalPathDialog() {
+        val seed = FakeMusicState()
+        mount(fakePorts(seed))
+        waitForText("每日精选")
+        rule.onNodeWithText("播放 6 首").performClick()
+        waitForDescription("暂停")
+        rule.onNodeWithContentDescription("迷你播放器").performClick()
+        waitForText("正在播放")
+
+        waitForDescription("查看音频信息：44.1 kHz · 16-bit · 320 kbps · AAC")
+        val tag = rule.onNodeWithContentDescription("查看音频信息：44.1 kHz · 16-bit · 320 kbps · AAC")
+        val tagBounds = tag.fetchSemanticsNode().boundsInRoot
+        val pauseBounds = rule.onNodeWithContentDescription("暂停").fetchSemanticsNode().boundsInRoot
+        assertTrue("音频规格标签应在播放暂停键上方", tagBounds.bottom <= pauseBounds.top)
+
+        tag.performClick()
+        waitForText("音频信息")
+        waitForText("歌曲标签")
+        waitForText("Signal Path")
+        waitForText("标题")
+        waitForText("夜航信号")
+        waitForText("2（立体声）")
+
+        rule.onNodeWithTag("audio-info-pager").performTouchInput { swipeLeft() }
+        waitForText("音源")
+        waitForText("编码与封装")
+        waitForText("解码输出")
+        waitForText("音频处理")
+        waitForText("输出")
+
+        rule.onNodeWithContentDescription("歌曲标签").performClick()
+        waitForText("标题")
+        rule.onNodeWithContentDescription("关闭音频信息").performClick()
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.mainClock.advanceTimeBy(64)
+            rule.onAllNodesWithText("音频信息").fetchSemanticsNodes().isEmpty()
+        }
     }
 
     @Test

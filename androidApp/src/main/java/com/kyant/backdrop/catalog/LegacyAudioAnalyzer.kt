@@ -20,6 +20,14 @@ data class LegacyAudioFrame(
     val timestampNanos: Long = 0L,
 )
 
+/** Decoded PCM format snapshot seen at the analyzer tap (used by Signal Path / bit-depth fallback). */
+data class LegacyPcmFormat(
+    val sampleRateHz: Int = 0,
+    val bitDepth: Int = 0,
+    val channelCount: Int = 0,
+    val isFloat: Boolean = false,
+)
+
 /**
  * Zero-copy pass-through Media3 [AudioProcessor] that taps decoded PCM before it reaches the
  * speaker. It never mutates samples and needs no RECORD_AUDIO permission: the player already has
@@ -48,7 +56,14 @@ class LegacyAudioAnalyzer : BasePassthroughTap() {
 
     @Volatile private var snapshot = LegacyAudioFrame()
 
+    @Volatile private var pcmFormat = LegacyPcmFormat()
+
+    /** Optional listener for format changes; may be called from the audio thread. */
+    @Volatile var onFormatChanged: (() -> Unit)? = null
+
     fun frame(): LegacyAudioFrame = snapshot
+
+    fun pcmFormat(): LegacyPcmFormat? = pcmFormat.takeIf { it.sampleRateHz > 0 && it.channelCount > 0 && it.bitDepth > 0 }
 
     override fun onConfigure(format: AudioProcessor.AudioFormat): Boolean {
         sampleRate = format.sampleRate
@@ -62,7 +77,26 @@ class LegacyAudioAnalyzer : BasePassthroughTap() {
                 C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT -> 4
                 else -> 0
             }
-        if (sampleRate <= 0 || channels <= 0 || bytesPerSample == 0) return false
+        if (sampleRate <= 0 || channels <= 0 || bytesPerSample == 0) {
+            pcmFormat = LegacyPcmFormat()
+            onFormatChanged?.invoke()
+            return false
+        }
+        pcmFormat =
+            LegacyPcmFormat(
+                sampleRateHz = sampleRate,
+                bitDepth =
+                    when (encoding) {
+                        C.ENCODING_PCM_8BIT -> 8
+                        C.ENCODING_PCM_16BIT -> 16
+                        C.ENCODING_PCM_24BIT -> 24
+                        C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT -> 32
+                        else -> 0
+                    },
+                channelCount = channels,
+                isFloat = encoding == C.ENCODING_PCM_FLOAT,
+            )
+        onFormatChanged?.invoke()
         // One-pole low-pass coefficients: 1 - exp(-2*pi*fc/sr).
         lowCut = 1f - exp(-2f * Math.PI.toFloat() * 180f / sampleRate)
         midCut = 1f - exp(-2f * Math.PI.toFloat() * 1_800f / sampleRate)
@@ -81,8 +115,10 @@ class LegacyAudioAnalyzer : BasePassthroughTap() {
         channels = 0
         encoding = C.ENCODING_INVALID
         bytesPerSample = 0
+        pcmFormat = LegacyPcmFormat()
         resetDsp()
         snapshot = LegacyAudioFrame()
+        onFormatChanged?.invoke()
     }
 
     private fun resetDsp() {

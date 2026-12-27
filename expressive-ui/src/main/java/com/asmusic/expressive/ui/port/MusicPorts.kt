@@ -1014,4 +1014,6 @@ data class MusicPorts(
     val localLibraryChanges: Flow<Unit> = emptyFlow(),
     /** 本地歌曲外部标签编辑端口；未接入时返回失败提示，不显示动作入口。 */
     val localTagEditor: LocalTagEditorPort = LocalTagEditorPort.Unsupported,
+    /** 播放页音频规格与歌曲标签 / Signal Path 弹窗数据。 */
+    val audioInfo: AudioInfoPort = EmptyAudioInfoPort,
 )

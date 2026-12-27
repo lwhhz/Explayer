@@ -3,12 +3,15 @@ package com.kyant.backdrop.catalog.expressive
 import android.app.RecoverableSecurityException
 import android.content.Context
 import android.content.SharedPreferences
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.util.Log
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.asAndroidBitmap
+import com.asmusic.expressive.ui.audio.AudioFormatMergePolicy
 import com.asmusic.expressive.ui.local.LocalFolderTrack
 import com.asmusic.expressive.ui.local.LocalFolderTree
 import com.asmusic.expressive.ui.port.AccountUi
@@ -16,7 +19,10 @@ import com.asmusic.expressive.ui.port.AccountsPort
 import com.asmusic.expressive.ui.port.ArtistUi
 import com.asmusic.expressive.ui.port.ArtworkPort
 import com.asmusic.expressive.ui.port.AudioEnergyFrame
+import com.asmusic.expressive.ui.port.AudioFormatUi
+import com.asmusic.expressive.ui.port.AudioInfoPort
 import com.asmusic.expressive.ui.port.AudioReactivePort
+import com.asmusic.expressive.ui.port.AudioSourceKindUi
 import com.asmusic.expressive.ui.port.CacheScopeUi
 import com.asmusic.expressive.ui.port.CacheUi
 import com.asmusic.expressive.ui.port.CatalogPort
@@ -50,6 +56,7 @@ import com.asmusic.expressive.ui.port.MusicPorts
 import com.asmusic.expressive.ui.port.PageData
 import com.asmusic.expressive.ui.port.PlayModeUi
 import com.asmusic.expressive.ui.port.PlaybackProgress
+import com.asmusic.expressive.ui.port.PlayerAudioInfoUi
 import com.asmusic.expressive.ui.port.PlayerPort
 import com.asmusic.expressive.ui.port.PlayerUiState
 import com.asmusic.expressive.ui.port.PlaylistKindUi
@@ -72,11 +79,15 @@ import com.asmusic.expressive.ui.port.TrackUi
 import com.asmusic.expressive.ui.port.UiPreferences
 import com.asmusic.expressive.ui.port.defaultDownloadQualities
 import com.kyant.backdrop.catalog.CoverPalette
+import com.kyant.backdrop.catalog.LegacyPcmFormat
 import com.kyant.backdrop.catalog.LocalEmbeddedArtwork
 import com.kyant.backdrop.catalog.LocalPlaybackPolicy
 import com.kyant.backdrop.catalog.LocalSidecarLyrics
 import com.kyant.backdrop.catalog.MusicRuntime
+import com.kyant.backdrop.catalog.PlaybackOrigin
 import com.kyant.backdrop.catalog.PlaybackService
+import com.kyant.backdrop.catalog.RuntimeAudioFormat
+import com.kyant.backdrop.catalog.SharedMusic
 import com.kyant.backdrop.catalog.appstore.music.AlbumBrief
 import com.kyant.backdrop.catalog.appstore.music.ArtistBrief
 import com.kyant.backdrop.catalog.appstore.music.ArtistInfo
@@ -106,6 +117,7 @@ import com.kyant.backdrop.catalog.appstore.music.ScriptInfo
 import com.kyant.backdrop.catalog.appstore.music.SelfCheckItem
 import com.kyant.backdrop.catalog.appstore.music.SelfCheckLevel
 import com.kyant.backdrop.catalog.appstore.music.Song
+import com.kyant.backdrop.catalog.appstore.music.SongQuality
 import com.kyant.backdrop.catalog.appstore.music.platformKey
 import com.kyant.backdrop.catalog.appstore.music.syntheticSongId
 import com.kyant.backdrop.catalog.parseLrc
@@ -173,6 +185,7 @@ class LegacyMusicAdapter(
     private val safFolderPermissions: SafFolderPermissionStore by lazy {
         SafFolderPermissionStore(appContext.contentResolver)
     }
+    private val sharedMusic by lazy { SharedMusic(appContext) }
 
     /** 本地目录树缓存；外部标签保存后失效，下次进入本地目录按新标签重建。 */
     private var localFolderTree: LocalFolderTree? = null
@@ -647,7 +660,14 @@ class LegacyMusicAdapter(
 
     private val sessionFlow = MutableStateFlow(PlayerUiState())
     private val progressFlow = MutableStateFlow(PlaybackProgress())
+    private val audioInfoFlow = MutableStateFlow(PlayerAudioInfoUi())
+    private var audioInfoGeneration = 0
     private val expressiveUiPrefsFlow = MutableStateFlow(readExpressivePrefs())
+
+    private val audioInfoPort =
+        object : AudioInfoPort {
+            override val info: StateFlow<PlayerAudioInfoUi> = audioInfoFlow.asStateFlow()
+        }
 
     private val audioPort =
         AudioReactivePort {
@@ -665,6 +685,251 @@ class LegacyMusicAdapter(
             }
         }
 
+    /**
+     * 汇总当前曲的音频规格与歌曲标签：读取本地 TagLib 标签（仅本地 / 已下载文件，
+     * IO 异步且带世代校验），合并 ExoPlayer 运行时格式与解码 PCM 格式，再发布给界面。
+     */
+    private fun refreshAudioInfo(
+        song: Song? = state.currentSong,
+        track: TrackUi? = null,
+        playing: Boolean = state.playing,
+        quality: SongQuality? = state.currentQuality,
+    ) {
+        val currentTrack = track ?: song?.let { it.toUi() } ?: sessionFlow.value.current
+        if (song == null || currentTrack == null) {
+            audioInfoGeneration++
+            audioInfoFlow.value = PlayerAudioInfoUi()
+            return
+        }
+        val generation = ++audioInfoGeneration
+        val player = MusicRuntime.playerOrNull()
+        val runtimeRaw = player?.currentRuntimeFormat()
+        val runtimeFormat = runtimeRaw?.toAudioFormatUi()
+        val pcmRaw = player?.audioAnalyzer?.pcmFormat()
+        val pcmFormat = pcmRaw?.toAudioFormatUi()
+        val sourceKind = resolveAudioSourceKind(song, currentTrack)
+        val localLike = sourceKind == AudioSourceKindUi.LocalFile || sourceKind == AudioSourceKindUi.DownloadedFile
+        val fileUri = resolveLocalFileUri(song, runtimeRaw, sourceKind)
+        val fingerprint = if (localLike && fileUri != null) resolveLocalFingerprint(song, fileUri) else null
+        val tagStore = LocalTagStore.get(appContext)
+        val cachedTag =
+            if (localLike && fileUri != null && fingerprint != null) {
+                runCatching { tagStore.cached(fileUri, fingerprint.sizeBytes, fingerprint.modifiedMs) }.getOrNull()
+            } else {
+                null
+            }
+        val qualityLabel = quality?.let { "${it.label} · ${it.shortLabel}" }
+        val outputDevice = outputDeviceLabel()
+        val fileLocation =
+            if (localLike) {
+                displayFileLocation(fileUri)
+            } else if (sourceKind == AudioSourceKindUi.PlaybackCache) {
+                displayFileLocation(runtimeRaw?.sourceUri)
+            } else {
+                null
+            }
+        val fileSize =
+            when (sourceKind) {
+                AudioSourceKindUi.LocalFile -> song.sizeBytes.coerceAtLeast(0L)
+                AudioSourceKindUi.DownloadedFile -> fingerprint?.sizeBytes ?: song.sizeBytes.coerceAtLeast(0L)
+                else -> 0L
+            }
+        val loading =
+            if (localLike) {
+                cachedTag == null
+            } else {
+                runtimeFormat?.hasAnyValue != true
+            }
+        emitAudioInfo(
+            track = currentTrack,
+            song = song,
+            localTag = cachedTag,
+            runtimeFormat = runtimeFormat,
+            pcmFormat = pcmFormat,
+            pcmRaw = pcmRaw,
+            sourceKind = sourceKind,
+            qualityLabel = qualityLabel,
+            outputDevice = outputDevice,
+            fileLocation = fileLocation,
+            fileSize = fileSize,
+            loading = loading,
+            playing = playing,
+        )
+        if (localLike && cachedTag == null && fileUri != null && fingerprint != null) {
+            scope.launch(Dispatchers.IO) {
+                val tag =
+                    runCatching {
+                        tagStore.getOrRead(fileUri, fingerprint.sizeBytes, fingerprint.modifiedMs)
+                    }.getOrNull()
+                withContext(Dispatchers.Main.immediate) {
+                    if (generation != audioInfoGeneration) return@withContext
+                    val latestPlayer = MusicRuntime.playerOrNull()
+                    emitAudioInfo(
+                        track = sessionFlow.value.current ?: currentTrack,
+                        song = song,
+                        localTag = tag,
+                        runtimeFormat = latestPlayer?.currentRuntimeFormat()?.toAudioFormatUi() ?: runtimeFormat,
+                        pcmFormat = latestPlayer?.audioAnalyzer?.pcmFormat()?.toAudioFormatUi() ?: pcmFormat,
+                        pcmRaw = latestPlayer?.audioAnalyzer?.pcmFormat() ?: pcmRaw,
+                        sourceKind = sourceKind,
+                        qualityLabel = qualityLabel,
+                        outputDevice = outputDevice,
+                        fileLocation = fileLocation,
+                        fileSize = fileSize,
+                        loading = false,
+                        playing = state.playing,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun emitAudioInfo(
+        track: TrackUi,
+        song: Song,
+        localTag: com.kyant.backdrop.catalog.tags.LocalTagData?,
+        runtimeFormat: AudioFormatUi?,
+        pcmFormat: AudioFormatUi?,
+        pcmRaw: LegacyPcmFormat?,
+        sourceKind: AudioSourceKindUi,
+        qualityLabel: String?,
+        outputDevice: String?,
+        fileLocation: String?,
+        fileSize: Long,
+        loading: Boolean,
+        playing: Boolean,
+    ) {
+        val localFormat =
+            localTag?.let {
+                AudioFormatUi(
+                    sampleRateHz = it.sampleRateHz,
+                    bitDepth = it.bitDepth,
+                    bitrateKbps = it.bitrateKbps,
+                    codec = it.codec.orEmpty(),
+                    channels = it.channels,
+                )
+            }
+        val merged =
+            AudioFormatMergePolicy.merge(
+                local = localFormat,
+                runtime = runtimeFormat,
+                pcm = pcmFormat,
+                fallbackBitrateKbps = song.bitrateKbps.coerceAtLeast(0),
+            )
+        audioInfoFlow.value =
+            AudioInfoMapper.map(
+                AudioInfoInput(
+                    track = track,
+                    format = merged,
+                    localTag = localTag,
+                    pcm = pcmRaw,
+                    sourceKind = sourceKind,
+                    qualityLabel = qualityLabel,
+                    outputDeviceLabel = outputDevice,
+                    fileLocation = fileLocation,
+                    fileSizeBytes = fileSize,
+                    loading = loading,
+                    isPlaying = playing,
+                ),
+            )
+    }
+
+    private fun resolveAudioSourceKind(
+        song: Song,
+        track: TrackUi,
+    ): AudioSourceKindUi {
+        if (song.platform == MusicPlatform.Local) return AudioSourceKindUi.LocalFile
+        val downloaded = track.downloaded || song.platformKey in state.downloadedSongKeys
+        if (downloaded) return AudioSourceKindUi.DownloadedFile
+        return if (MusicRuntime.playerOrNull()?.currentOrigin == PlaybackOrigin.Cached) {
+            AudioSourceKindUi.PlaybackCache
+        } else {
+            AudioSourceKindUi.OnlineStream
+        }
+    }
+
+    private fun resolveLocalFileUri(
+        song: Song,
+        runtime: RuntimeAudioFormat?,
+        sourceKind: AudioSourceKindUi,
+    ): String? {
+        fun playableUri(value: String?): String? = value?.trim()?.takeIf { it.startsWith("content://") || it.startsWith("file://") }
+        return when (sourceKind) {
+            AudioSourceKindUi.LocalFile -> {
+                playableUri(runtime?.sourceUri) ?: playableUri(song.sourceId)
+            }
+
+            AudioSourceKindUi.DownloadedFile -> {
+                playableUri(runtime?.sourceUri) ?: runCatching { sharedMusic.uriFor(song) }.getOrNull()
+            }
+
+            else -> {
+                null
+            }
+        }
+    }
+
+    private fun resolveLocalFingerprint(
+        song: Song,
+        uri: String,
+    ): LocalFileFingerprint? =
+        runCatching { queryLocalFileFingerprint(appContext, uri) }.getOrNull()
+            ?: if (song.sizeBytes > 0L) LocalFileFingerprint(song.sizeBytes, song.localFileModifiedMs) else null
+
+    private fun displayFileLocation(uri: String?): String? {
+        val clean = uri?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        if (!clean.startsWith("file://")) return clean
+        return runCatching { Uri.parse(clean).path }.getOrNull()?.takeIf { it.isNotBlank() } ?: clean
+    }
+
+    private fun outputDeviceLabel(): String {
+        val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return "系统默认输出设备"
+        val devices =
+            runCatching { audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList() }
+                .getOrDefault(emptyList())
+        val device =
+            devices.firstOrNull { device ->
+                device.type in
+                    setOf(
+                        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+                        AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+                        AudioDeviceInfo.TYPE_BLE_HEADSET,
+                        AudioDeviceInfo.TYPE_BLE_SPEAKER,
+                        AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                        AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                        AudioDeviceInfo.TYPE_USB_HEADSET,
+                        AudioDeviceInfo.TYPE_USB_DEVICE,
+                    )
+            } ?: devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER } ?: devices.firstOrNull()
+        return when (device?.type) {
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "蓝牙音频"
+            AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER -> "蓝牙音频"
+            AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "有线耳机"
+            AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE -> "USB 音频"
+            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "扬声器"
+            AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "听筒"
+            AudioDeviceInfo.TYPE_HDMI, AudioDeviceInfo.TYPE_HDMI_ARC, AudioDeviceInfo.TYPE_HDMI_EARC -> "HDMI 音频"
+            else -> "系统默认输出设备"
+        }
+    }
+
+    private fun RuntimeAudioFormat.toAudioFormatUi(): AudioFormatUi =
+        AudioFormatUi(
+            sampleRateHz = sampleRateHz,
+            bitDepth = bitDepth,
+            bitrateKbps = bitrateKbps,
+            codec = codec,
+            channels = channels,
+        )
+
+    private fun LegacyPcmFormat.toAudioFormatUi(): AudioFormatUi =
+        AudioFormatUi(
+            sampleRateHz = sampleRateHz,
+            bitDepth = bitDepth,
+            codec = if (isFloat) "PCM（浮点）" else "PCM",
+            channels = channelCount,
+        )
+
     val ports: MusicPorts by lazy {
         MusicPorts(
             player = playerPort,
@@ -678,6 +943,7 @@ class LegacyMusicAdapter(
             artwork = artworkPort,
             update = updateManager,
             audio = audioPort,
+            audioInfo = audioInfoPort,
             imports = importsPort,
             messages = bridgeMessages,
             localLibraryChanges = localLibraryChanges,
@@ -2099,11 +2365,20 @@ class LegacyMusicAdapter(
     // endregion
 
     init {
+        MusicRuntime.playerOrNull()?.let { runtimePlayer ->
+            runtimePlayer.onAudioInfoChanged = {
+                scope.launch(Dispatchers.Main.immediate) { refreshAudioInfo() }
+            }
+            runtimePlayer.audioAnalyzer.onFormatChanged = {
+                scope.launch(Dispatchers.Main.immediate) { refreshAudioInfo() }
+            }
+        }
         scope.launch(Dispatchers.Main.immediate) {
             snapshotFlow {
                 SessionSnapshot(
                     current = state.currentSong,
                     playing = state.playing,
+                    quality = state.currentQuality,
                     queue = state.playQueue.toList(),
                     queueIndex = state.queueIndex,
                     playMode = state.playMode,
@@ -2186,6 +2461,12 @@ class LegacyMusicAdapter(
                 motionReduced = snapshot.motionReduced,
                 heartMode = snapshot.heartMode,
             )
+        refreshAudioInfo(
+            song = currentSong,
+            track = currentUi,
+            playing = snapshot.playing,
+            quality = snapshot.quality,
+        )
     }
 
     private data class ExpressivePrefs(
@@ -2218,6 +2499,7 @@ class LegacyMusicAdapter(
     private data class SessionSnapshot(
         val current: Song?,
         val playing: Boolean,
+        val quality: SongQuality?,
         val queue: List<Song>,
         val queueIndex: Int,
         val playMode: PlayMode,

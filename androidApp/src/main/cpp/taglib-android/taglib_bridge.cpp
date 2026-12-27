@@ -14,6 +14,31 @@
 #include "tstring.h"
 #include "tvariant.h"
 
+#include "ape/apefile.h"
+#include "ape/apeproperties.h"
+#include "dsdiff/dsdiffproperties.h"
+#include "dsdiff/dsdifffile.h"
+#include "dsf/dsfproperties.h"
+#include "dsf/dsffile.h"
+#include "flac/flacfile.h"
+#include "flac/flacproperties.h"
+#include "mp4/mp4file.h"
+#include "mp4/mp4properties.h"
+#include "mpeg/mpegfile.h"
+#include "ogg/flac/oggflacfile.h"
+#include "ogg/opus/opusfile.h"
+#include "ogg/opus/opusproperties.h"
+#include "ogg/vorbis/vorbisfile.h"
+#include "ogg/vorbis/vorbisproperties.h"
+#include "riff/aiff/aifffile.h"
+#include "riff/aiff/aiffproperties.h"
+#include "riff/wav/wavfile.h"
+#include "riff/wav/wavproperties.h"
+#include "trueaudio/trueaudiofile.h"
+#include "trueaudio/trueaudioproperties.h"
+#include "wavpack/wavpackfile.h"
+#include "wavpack/wavpackproperties.h"
+
 namespace {
 
 constexpr size_t kMaxShortText = 16 * 1024;
@@ -165,6 +190,105 @@ std::string readAllLyrics(const TagLib::PropertyMap &map, size_t maxBytes) {
     return best;
 }
 
+struct AudioSpec {
+    std::string codec;
+    int bitDepth = 0;
+};
+
+bool validBits(int bits) {
+    return bits >= 1 && bits <= 64;
+}
+
+AudioSpec readAudioSpec(TagLib::FileRef &ref) {
+    TagLib::File *file = ref.file();
+    TagLib::AudioProperties *audio = ref.audioProperties();
+    if (file == nullptr) return {};
+    if (dynamic_cast<TagLib::FLAC::File *>(file) != nullptr) {
+        auto *props = dynamic_cast<TagLib::FLAC::Properties *>(audio);
+        const int bits = props != nullptr ? props->bitsPerSample() : 0;
+        return {"FLAC", validBits(bits) ? bits : 0};
+    }
+    if (dynamic_cast<TagLib::Ogg::FLAC::File *>(file) != nullptr) {
+        auto *props = dynamic_cast<TagLib::FLAC::Properties *>(audio);
+        const int bits = props != nullptr ? props->bitsPerSample() : 0;
+        return {"FLAC", validBits(bits) ? bits : 0};
+    }
+    if (dynamic_cast<TagLib::Ogg::Vorbis::File *>(file) != nullptr) {
+        return {"Ogg Vorbis", 0};
+    }
+    if (dynamic_cast<TagLib::Ogg::Opus::File *>(file) != nullptr) {
+        return {"Opus", 0};
+    }
+    if (dynamic_cast<TagLib::RIFF::WAV::File *>(file) != nullptr) {
+        auto *props = dynamic_cast<TagLib::RIFF::WAV::Properties *>(audio);
+        const int bits = props != nullptr ? props->bitsPerSample() : 0;
+        return {"WAV", validBits(bits) ? bits : 0};
+    }
+    if (dynamic_cast<TagLib::RIFF::AIFF::File *>(file) != nullptr) {
+        auto *props = dynamic_cast<TagLib::RIFF::AIFF::Properties *>(audio);
+        const int bits = props != nullptr ? props->bitsPerSample() : 0;
+        return {"AIFF", validBits(bits) ? bits : 0};
+    }
+    if (dynamic_cast<TagLib::DSF::File *>(file) != nullptr) {
+        auto *props = dynamic_cast<TagLib::DSF::Properties *>(audio);
+        const int bits = props != nullptr ? props->bitsPerSample() : 0;
+        return {"DSF", validBits(bits) ? bits : 0};
+    }
+    if (dynamic_cast<TagLib::DSDIFF::File *>(file) != nullptr) {
+        auto *props = dynamic_cast<TagLib::DSDIFF::Properties *>(audio);
+        const int bits = props != nullptr ? props->bitsPerSample() : 0;
+        return {"DSD", validBits(bits) ? bits : 0};
+    }
+    if (dynamic_cast<TagLib::APE::File *>(file) != nullptr) {
+        auto *props = dynamic_cast<TagLib::APE::Properties *>(audio);
+        const int bits = props != nullptr ? props->bitsPerSample() : 0;
+        return {"APE", validBits(bits) ? bits : 0};
+    }
+    if (dynamic_cast<TagLib::WavPack::File *>(file) != nullptr) {
+        auto *props = dynamic_cast<TagLib::WavPack::Properties *>(audio);
+        const int bits = props != nullptr ? props->bitsPerSample() : 0;
+        return {"WavPack", validBits(bits) ? bits : 0};
+    }
+    if (dynamic_cast<TagLib::TrueAudio::File *>(file) != nullptr) {
+        auto *props = dynamic_cast<TagLib::TrueAudio::Properties *>(audio);
+        const int bits = props != nullptr ? props->bitsPerSample() : 0;
+        return {"TTA", validBits(bits) ? bits : 0};
+    }
+    if (dynamic_cast<TagLib::MPEG::File *>(file) != nullptr) {
+        return {"MP3", 0};
+    }
+    if (dynamic_cast<TagLib::MP4::File *>(file) != nullptr) {
+        auto *props = dynamic_cast<TagLib::MP4::Properties *>(audio);
+        if (props == nullptr) return {"MP4", 0};
+        int bits = props->bitsPerSample();
+        switch (props->codec()) {
+            case TagLib::MP4::Properties::AAC:
+                return {"AAC", 0};
+            case TagLib::MP4::Properties::ALAC:
+                return {"ALAC", validBits(bits) ? bits : 0};
+            case TagLib::MP4::Properties::AC3:
+                return {"AC-3", 0};
+            case TagLib::MP4::Properties::EAC3:
+                return {"E-AC-3", 0};
+            case TagLib::MP4::Properties::FLAC:
+                return {"FLAC", validBits(bits) ? bits : 0};
+            case TagLib::MP4::Properties::DTS:
+                return {"DTS", 0};
+            case TagLib::MP4::Properties::Opus:
+                return {"Opus", 0};
+            default:
+                break;
+        }
+        const std::string codecId = trimUtf8(props->codecId().to8Bit(true));
+        if (codecId.rfind("mp4a", 0) == 0) return {"AAC", 0};
+        if (codecId == "alac") return {"ALAC", validBits(bits) ? bits : 0};
+        if (codecId == "fLaC" || codecId == "flac") return {"FLAC", validBits(bits) ? bits : 0};
+        if (codecId == "Opus") return {"Opus", 0};
+        return {codecId, 0};
+    }
+    return {};
+}
+
 std::string readTagsJson(int fd, bool includeLyrics) {
     if (fd < 0) return {};
     const int ownedFd = dup(fd);
@@ -178,6 +302,7 @@ std::string readTagsJson(int fd, bool includeLyrics) {
         if (ref.isNull() || ref.file() == nullptr) return {};
         TagLib::Tag *tag = ref.tag();
         TagLib::AudioProperties *audio = ref.audioProperties();
+        const AudioSpec spec = readAudioSpec(ref);
         TagLib::PropertyMap map;
         if (tag != nullptr) map = tag->properties();
 
@@ -255,6 +380,10 @@ std::string readTagsJson(int fd, bool includeLyrics) {
         out += std::to_string(audio != nullptr ? audio->bitrate() : 0);
         out += ",\"sampleRateHz\":";
         out += std::to_string(audio != nullptr ? audio->sampleRate() : 0);
+        out += ",\"bitDepth\":";
+        out += std::to_string(spec.bitDepth);
+        out += ",\"codec\":";
+        appendEscaped(out, spec.codec);
         out += ",\"channels\":";
         out += std::to_string(audio != nullptr ? audio->channels() : 0);
         out += '}';

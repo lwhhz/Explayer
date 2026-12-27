@@ -11,6 +11,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSource
@@ -29,6 +30,7 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import com.asmusic.expressive.ui.audio.AudioFormatFormatter
 import com.kyant.backdrop.catalog.appstore.music.CacheEvictionPolicy
 import com.kyant.backdrop.catalog.appstore.music.MusicState
 import com.kyant.backdrop.catalog.appstore.music.Song
@@ -60,6 +62,22 @@ private class AudioTapRenderersFactory(
             .build()
 }
 
+/** Current ExoPlayer input audio format snapshot; values may be zero when the parser omits them. */
+data class RuntimeAudioFormat(
+    val sampleRateHz: Int = 0,
+    val bitDepth: Int = 0,
+    val bitrateKbps: Int = 0,
+    val codec: String = "",
+    val channels: Int = 0,
+    val sourceUri: String = "",
+)
+
+enum class PlaybackOrigin {
+    Local,
+    Cached,
+    Stream,
+}
+
 /** Real playback via Media3/ExoPlayer + a 200ms position ticker for the lyric cards. */
 @androidx.annotation.OptIn(UnstableApi::class)
 class MusicPlayer(
@@ -84,6 +102,12 @@ class MusicPlayer(
 
     /** Called on each 500ms ticker tick while playing; used for threshold checkpointing. */
     @Volatile var onPlaybackTick: (() -> Unit)? = null
+
+    /** Called when ExoPlayer's input audio format or media item changes (for the tag / Signal Path). */
+    @Volatile var onAudioInfoChanged: (() -> Unit)? = null
+
+    @Volatile var currentOrigin: PlaybackOrigin = PlaybackOrigin.Stream
+        private set
 
     /** 由桥接层注入：加载歌曲封面的本地 JPEG（供系统 MediaSession / 通知 / 锁屏读取）。 */
     @Volatile var artworkLoader: (suspend (Song) -> PlayerArtwork?)? = null
@@ -200,10 +224,23 @@ class MusicPlayer(
                         stopTicker()
                         onPlayingChanged?.invoke(false)
                     }
+                    onAudioInfoChanged?.invoke()
+                }
+
+                override fun onTracksChanged(tracks: Tracks) {
+                    onAudioInfoChanged?.invoke()
+                }
+
+                override fun onMediaItemTransition(
+                    mediaItem: MediaItem?,
+                    reason: Int,
+                ) {
+                    onAudioInfoChanged?.invoke()
                 }
 
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     if (!released && playbackState == Player.STATE_ENDED) onEnded()
+                    onAudioInfoChanged?.invoke()
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
@@ -222,7 +259,10 @@ class MusicPlayer(
     fun playLocal(
         song: Song,
         uri: String,
-    ) = startMedia(uri, null, song)
+    ) {
+        currentOrigin = PlaybackOrigin.Local
+        startMedia(uri, null, song)
+    }
 
     fun playUrl(
         song: Song,
@@ -231,9 +271,41 @@ class MusicPlayer(
         autoPlay: Boolean = true,
         startPositionMs: Long = 0L,
     ) {
+        currentOrigin = PlaybackOrigin.Stream
         val cacheKey = cacheKey(song.id, quality)
         cacheUrlPrefs.edit().putString(cacheKey, url).apply()
         startMedia(url, cacheKey, song, autoPlay, startPositionMs)
+    }
+
+    /** Latest ExoPlayer input audio format; null before the first track is parsed. */
+    fun currentRuntimeFormat(): RuntimeAudioFormat? {
+        val format =
+            runCatching { player.audioFormat }.getOrNull() ?: return null
+        val mime = format.sampleMimeType?.trim().orEmpty()
+        val codecs = format.codecs?.trim().orEmpty()
+        val bitDepth =
+            when (format.pcmEncoding) {
+                C.ENCODING_PCM_8BIT -> 8
+                C.ENCODING_PCM_16BIT -> 16
+                C.ENCODING_PCM_24BIT -> 24
+                C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT -> 32
+                else -> 0
+            }
+        val codec = AudioFormatFormatter.normalizeCodec(mime, codecs)
+        val sourceUri =
+            player.currentMediaItem
+                ?.localConfiguration
+                ?.uri
+                ?.toString()
+                .orEmpty()
+        return RuntimeAudioFormat(
+            sampleRateHz = format.sampleRate.takeIf { it > 0 } ?: 0,
+            bitDepth = bitDepth,
+            bitrateKbps = format.bitrate.takeIf { it > 0 }?.let { (it + 500) / 1000 } ?: 0,
+            codec = codec,
+            channels = format.channelCount.takeIf { it > 0 } ?: 0,
+            sourceUri = sourceUri,
+        )
     }
 
     /** Streams [url] into the playback cache so a later play/seek needs no network. */
@@ -313,6 +385,7 @@ class MusicPlayer(
         song: Song,
         quality: String,
     ) {
+        currentOrigin = PlaybackOrigin.Cached
         val key = cacheKey(song.id, quality)
         val cachedUrl =
             cacheUrlPrefs.getString(key, null)
@@ -416,6 +489,7 @@ class MusicPlayer(
         PlaybackService.refresh(song)
         requestArtwork(song)
         if (autoPlay) startTicker()
+        handler.post { onAudioInfoChanged?.invoke() }
     }
 
     private companion object {

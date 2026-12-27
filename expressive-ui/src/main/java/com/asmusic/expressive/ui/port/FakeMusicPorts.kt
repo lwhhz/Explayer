@@ -2,11 +2,15 @@ package com.asmusic.expressive.ui.port
 
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.graphics.ImageBitmap
+import com.asmusic.expressive.ui.audio.AudioFormatFormatter
 import com.asmusic.expressive.ui.folder.FolderPlaylistCapabilities
 import com.asmusic.expressive.ui.local.LocalFolderTrack
 import com.asmusic.expressive.ui.local.LocalFolderTree
 import com.asmusic.expressive.ui.registry.PlaylistCapabilityIds
 import com.asmusic.expressive.ui.registry.PlaylistOriginIds
+import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -1131,6 +1135,30 @@ fun fakePorts(seed: FakeMusicState = FakeMusicState()): MusicPorts {
             }
         }
 
+    @OptIn(ExperimentalForInheritanceCoroutinesApi::class)
+    val audioInfo =
+        object : AudioInfoPort {
+            override val info: StateFlow<PlayerAudioInfoUi> =
+                object : StateFlow<PlayerAudioInfoUi> {
+                    override val value: PlayerAudioInfoUi
+                        get() =
+                            buildFakeAudioInfo(
+                                seed.session.value.current,
+                                seed.session.value.isPlaying,
+                            )
+
+                    override val replayCache: List<PlayerAudioInfoUi>
+                        get() = listOf(value)
+
+                    override suspend fun collect(collector: FlowCollector<PlayerAudioInfoUi>): Nothing {
+                        seed.session.collect { state ->
+                            collector.emit(buildFakeAudioInfo(state.current, state.isPlaying))
+                        }
+                        awaitCancellation()
+                    }
+                }
+        }
+
     return MusicPorts(
         player = player,
         catalog = catalog,
@@ -1142,6 +1170,7 @@ fun fakePorts(seed: FakeMusicState = FakeMusicState()): MusicPorts {
         scripts = scripts,
         artwork = artwork,
         update = update,
+        audioInfo = audioInfo,
         imports =
             object : ImportFlowPort, InteractiveImportFlowPort {
                 override suspend fun runImportFlow(
@@ -1166,6 +1195,91 @@ fun fakePorts(seed: FakeMusicState = FakeMusicState()): MusicPorts {
                             message = "当前版本不支持保存导入结果",
                         )
             },
+    )
+}
+
+private fun buildFakeAudioInfo(
+    track: TrackUi?,
+    isPlaying: Boolean,
+): PlayerAudioInfoUi {
+    if (track == null) return PlayerAudioInfoUi()
+    val sourceKind =
+        when {
+            track.isLocal && !track.downloaded -> AudioSourceKindUi.LocalFile
+            track.downloaded -> AudioSourceKindUi.DownloadedFile
+            else -> AudioSourceKindUi.OnlineStream
+        }
+    val format =
+        AudioFormatUi(
+            sampleRateHz = 44_100,
+            bitDepth = 16,
+            bitrateKbps = 320,
+            codec = "AAC",
+            channels = 2,
+        )
+    val duration =
+        if (track.durationMs > 0L) {
+            val seconds = track.durationMs / 1000L
+            "%d:%02d".format(seconds / 60, seconds % 60)
+        } else {
+            ""
+        }
+    val fields =
+        buildList {
+            add(AudioDetailFieldUi("标题", track.title))
+            add(AudioDetailFieldUi("歌手", track.artist))
+            if (track.album.isNotBlank()) add(AudioDetailFieldUi("专辑", track.album))
+            if (duration.isNotBlank()) add(AudioDetailFieldUi("时长", duration))
+            add(AudioDetailFieldUi("音频规格", AudioFormatFormatter.compact(format)))
+            add(AudioDetailFieldUi("声道", AudioFormatFormatter.channels(format.channels)))
+            add(AudioDetailFieldUi("来源", sourceKind.label))
+        }
+    val encodingSummary = AudioFormatFormatter.compact(format)
+    return PlayerAudioInfoUi(
+        trackKey = track.key,
+        format = format,
+        fields = fields,
+        signalPath =
+            listOf(
+                SignalPathStageUi(
+                    id = "source",
+                    title = "音源",
+                    subtitle = sourceKind.label,
+                    detail = "${track.title} · ${track.artist}",
+                    kind = SignalPathStageKindUi.Source,
+                ),
+                SignalPathStageUi(
+                    id = "encoding",
+                    title = "编码与封装",
+                    subtitle = encodingSummary,
+                    detail = "已读取源音频规格",
+                    kind = SignalPathStageKindUi.Encoding,
+                ),
+                SignalPathStageUi(
+                    id = "decode",
+                    title = "解码输出",
+                    subtitle = "PCM · 44.1 kHz · 16-bit · 2 声道",
+                    detail = "MediaCodec / ExoPlayer 解码",
+                    kind = SignalPathStageKindUi.Decode,
+                ),
+                SignalPathStageUi(
+                    id = "processing",
+                    title = "音频处理",
+                    subtitle = "只读直通分析",
+                    detail = "不改变采样；仅用于律动视觉分析",
+                    kind = SignalPathStageKindUi.Processing,
+                ),
+                SignalPathStageUi(
+                    id = "output",
+                    title = "输出",
+                    subtitle = "系统默认输出设备",
+                    detail = "AudioTrack · 系统音频输出",
+                    kind = SignalPathStageKindUi.Output,
+                ),
+            ),
+        loading = false,
+        isPlaying = isPlaying,
+        sourceKind = sourceKind,
     )
 }
 
