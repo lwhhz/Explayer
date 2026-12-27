@@ -12,17 +12,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.asmusic.expressive.ui.AppController
 import com.asmusic.expressive.ui.BADGE_ATTR_ORIGIN_ID
 import com.asmusic.expressive.ui.ConfirmDialogState
 import com.asmusic.expressive.ui.port.PlaylistKindUi
 import com.asmusic.expressive.ui.port.PlaylistUi
+import com.asmusic.expressive.ui.registry.ArtistActionRegistry
+import com.asmusic.expressive.ui.registry.ArtistActionSpec
+import com.asmusic.expressive.ui.registry.ArtistActionTarget
 import com.asmusic.expressive.ui.registry.BadgeSubject
 import com.asmusic.expressive.ui.registry.PlaylistActionRegistry
 import com.asmusic.expressive.ui.registry.PlaylistActionSpec
@@ -51,40 +56,50 @@ internal fun PlaylistUi.toPlaylistActionTarget(subscribed: Boolean = this.subscr
         subscribed = subscribed,
     )
 
-/** 歌单详情的「更多管理动作」菜单：只渲染注册表返回的 [actions]。 */
+/** 详情页顶栏溢出菜单的通用条目；歌单与歌手等不同注册表都归一化为此结构渲染。 */
+@Immutable
+internal data class DetailActionMenuItem(
+    val id: String,
+    val label: String,
+    val icon: ImageVector? = null,
+    val enabled: Boolean = true,
+    val destructive: Boolean = false,
+    val contentDescription: String? = null,
+)
+
+/** 详情页顶栏「更多」菜单的公共渲染：只展示传入条目并回调动作 id。 */
 @Composable
-internal fun PlaylistActionsMenu(
-    actions: List<PlaylistActionSpec>,
-    target: PlaylistActionTarget,
-    registry: PlaylistActionRegistry,
-    controller: AppController,
+internal fun DetailActionsMenu(
+    actions: List<DetailActionMenuItem>,
+    menuContentDescription: String,
+    onAction: (String) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { expanded = true }) {
-            Icon(Icons.Rounded.MoreVert, contentDescription = "歌单管理")
+            Icon(Icons.Rounded.MoreVert, contentDescription = menuContentDescription)
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            actions.forEach { spec ->
+            actions.forEach { item ->
                 DropdownMenuItem(
-                    text = { Text(spec.label) },
+                    text = { Text(item.label) },
                     onClick = {
                         expanded = false
-                        triggerPlaylistAction(registry, spec, target, controller)
+                        onAction(item.id)
                     },
-                    enabled = spec.enabled,
+                    enabled = item.enabled,
                     leadingIcon =
-                        spec.icon?.let { icon ->
+                        item.icon?.let { icon ->
                             {
                                 Icon(
                                     imageVector = icon,
-                                    contentDescription = spec.contentDescription,
+                                    contentDescription = item.contentDescription,
                                     modifier = Modifier.size(20.dp),
                                 )
                             }
                         },
                     colors =
-                        if (spec.destructive) {
+                        if (item.destructive) {
                             MenuDefaults.itemColors(
                                 textColor = MaterialTheme.colorScheme.error,
                                 leadingIconColor = MaterialTheme.colorScheme.error,
@@ -96,6 +111,58 @@ internal fun PlaylistActionsMenu(
             }
         }
     }
+}
+
+/** 歌单详情的「更多管理动作」菜单：只渲染注册表返回的 [actions]。 */
+@Composable
+internal fun PlaylistActionsMenu(
+    actions: List<PlaylistActionSpec>,
+    target: PlaylistActionTarget,
+    registry: PlaylistActionRegistry,
+    controller: AppController,
+) {
+    DetailActionsMenu(
+        actions =
+            actions.map { spec ->
+                DetailActionMenuItem(
+                    id = spec.id,
+                    label = spec.label,
+                    icon = spec.icon,
+                    enabled = spec.enabled,
+                    destructive = spec.destructive,
+                    contentDescription = spec.contentDescription,
+                )
+            },
+        menuContentDescription = "歌单管理",
+        onAction = { actionId ->
+            actions.firstOrNull { it.id == actionId }?.let { spec ->
+                triggerPlaylistAction(registry, spec, target, controller)
+            }
+        },
+    )
+}
+
+/** 歌手页的「更多」菜单：与歌单详情复用同一公共渲染，只渲染注册表返回的 [actions]。 */
+@Composable
+internal fun ArtistActionsMenu(
+    actions: List<ArtistActionSpec>,
+    target: ArtistActionTarget,
+    registry: ArtistActionRegistry,
+) {
+    DetailActionsMenu(
+        actions =
+            actions.map { spec ->
+                DetailActionMenuItem(
+                    id = spec.id,
+                    label = spec.label,
+                    icon = spec.icon,
+                    enabled = spec.enabled,
+                    contentDescription = spec.contentDescription,
+                )
+            },
+        menuContentDescription = "歌手操作",
+        onAction = { actionId -> registry.perform(actionId, target) },
+    )
 }
 
 /** 触发歌单动作：带确认文案的动作先弹通用二次确认，确认后再调用注册表处理器。 */

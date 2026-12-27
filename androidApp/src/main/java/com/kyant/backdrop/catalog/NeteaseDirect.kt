@@ -599,13 +599,23 @@ class NeteaseDirect(
             ?: body.optJSONObject("playlist")?.optLong("id", 0L)?.takeIf { it > 0L }
     }
 
-    private suspend fun manipulatePlaylistTrack(
+    override suspend fun deletePlaylist(playlistId: Long): Boolean {
+        if (playlistId <= 0L) return false
+        // 「我喜欢的音乐」是账号特殊歌单，不允许通过删除接口移除。
+        if (playlistId == likedPlaylist()) return false
+        // /api/playlist/remove 的参数名是 ids（JSON 数组字符串），不是 id。
+        val data = neteasePlaylistDeletePayload(playlistId)
+        return weapiWrite("/api/playlist/remove", data) != null ||
+            eapiWrite("/api/playlist/remove", data) != null
+    }
+
+    private suspend fun manipulatePlaylistTracks(
         op: String,
         playlistId: Long,
-        songId: Long,
+        songIds: List<Long>,
     ): Boolean {
-        if (playlistId <= 0L || songId <= 0L) return false
-        val ids = JSONArray().put(songId).toString()
+        if (playlistId <= 0L || songIds.isEmpty() || songIds.any { it <= 0L }) return false
+        val ids = JSONArray(songIds).toString()
         return weapiWrite(
             "/api/playlist/manipulate/tracks",
             JSONObject()
@@ -616,6 +626,15 @@ class NeteaseDirect(
         ) != null
     }
 
+    private suspend fun manipulatePlaylistTrack(
+        op: String,
+        playlistId: Long,
+        songId: Long,
+    ): Boolean {
+        if (playlistId <= 0L || songId <= 0L) return false
+        return manipulatePlaylistTracks(op, playlistId, listOf(songId))
+    }
+
     override suspend fun addSongToPlaylist(
         playlistId: Long,
         songId: Long,
@@ -624,6 +643,20 @@ class NeteaseDirect(
         // 「我喜欢的音乐」是特殊歌单：加入 / 移出要走红心广播接口，直接改歌单曲目会被服务端拒绝。
         if (playlistId == likedPlaylist()) return likeSong(songId, like = true) == true
         return manipulatePlaylistTrack("add", playlistId, songId)
+    }
+
+    override suspend fun addSongsToPlaylist(
+        playlistId: Long,
+        songIds: List<Long>,
+    ): Boolean {
+        val ids = OnlinePlaylistBatchPolicy.sanitize(songIds)
+        if (playlistId <= 0L || ids.isEmpty()) return false
+        if (playlistId == likedPlaylist()) return ids.all { addSongToPlaylist(playlistId, it) }
+        var allOk = true
+        for (chunk in OnlinePlaylistBatchPolicy.chunks(ids)) {
+            if (!manipulatePlaylistTracks("add", playlistId, chunk)) allOk = false
+        }
+        return allOk
     }
 
     override suspend fun removeSongFromPlaylist(
@@ -1439,3 +1472,6 @@ class NeteaseDirect(
             "9ca17ae2e6ffcda170e2e6ee8af14fbabdb988f225b3868eb2c15a879b9a83d274a790ac8ff54a97b889d5d42af0feaec3b92af58cff99c470a7eafd88f75e839a9ea7c14e909da883e83fb692a3abdb6b92adee9e"
     }
 }
+
+/** 删除歌单请求体：网易云 /api/playlist/remove 要求 ids 为 JSON 数组字符串，而不是 id。 */
+internal fun neteasePlaylistDeletePayload(playlistId: Long): JSONObject = JSONObject().put("ids", "[$playlistId]")

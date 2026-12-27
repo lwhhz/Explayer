@@ -9,6 +9,9 @@ import kotlin.concurrent.Volatile
 /** Severity of a self-check row. [Warn] is "runs, but something is off". */
 enum class SelfCheckLevel { Pass, Warn, Fail }
 
+/** 开启心动模式后的入口提示种类：从喜欢歌单当前位置进入、从头进入，或未登录不可用。 */
+enum class HeartModeEntry { FromLiked, FromStart, Unavailable }
+
 /**
  * One row of a self-check result.
  *
@@ -291,9 +294,6 @@ class MusicState {
     /** 心动模式进行中（仅本次会话，不持久化）。 */
     var heartMode by mutableStateOf(false)
 
-    /** 心动模式是首页卡片进入的：这种没有"关闭"概念。 */
-    var heartModeFromHome by mutableStateOf(false)
-
     /** 当前流里来自算法推荐的歌曲 id，用于列表标记。 */
     var heartRecommendedIds by mutableStateOf(setOf<Long>())
 
@@ -330,6 +330,26 @@ class MusicState {
     var fluidWarp by mutableStateOf(1.4f)
     var fluidSpeed by mutableStateOf(1f)
     var fluidDark by mutableStateOf(0.5f)
+}
+
+/** 本人网易云歌单创建并批量收录歌曲的结果。 */
+data class OnlinePlaylistBatchCreateResult(
+    val playlist: Playlist,
+    val requestedCount: Int,
+    val addedCount: Int,
+)
+
+/** 创建并批量收录歌曲的端到端结果；区分未登录、请求无效、创建失败与已创建（可能部分加歌失败）。 */
+sealed interface OnlinePlaylistBatchCreateOutcome {
+    data object NotLoggedIn : OnlinePlaylistBatchCreateOutcome
+
+    data object InvalidRequest : OnlinePlaylistBatchCreateOutcome
+
+    data object CreateFailed : OnlinePlaylistBatchCreateOutcome
+
+    data class Created(
+        val result: OnlinePlaylistBatchCreateResult,
+    ) : OnlinePlaylistBatchCreateOutcome
 }
 
 /**
@@ -438,6 +458,16 @@ interface MusicBridge {
 
     /** 本人创建的网易云歌单：新建并返回云端歌单；未登录 / 失败返回 null。 */
     suspend fun createOnlinePlaylist(name: String): Playlist? = null
+
+    /** 本人创建的网易云歌单：新建歌单并批量收录网易云歌曲（仅网易云歌曲，默认上限 50 首）。 */
+    suspend fun createOnlinePlaylistWithSongs(
+        name: String,
+        songs: List<Song>,
+        maxSongs: Int = 50,
+    ): OnlinePlaylistBatchCreateOutcome = OnlinePlaylistBatchCreateOutcome.CreateFailed
+
+    /** 本人创建的网易云歌单：删除歌单并同步云端；未登录 / 失败返回 false。 */
+    suspend fun deleteOnlinePlaylist(playlistId: Long): Boolean = false
 
     /** 本人创建的网易云歌单：把一首网易云歌曲加入歌单并同步云端。 */
     suspend fun addSongToOnlinePlaylist(playlistId: Long, song: Song): Boolean = false
@@ -1011,10 +1041,10 @@ interface MusicBridge {
     /** 心动池里的歌曲（首页「心动模式」卡片用它取封面）。 */
     suspend fun heartPoolSongs(): List<Song> = emptyList()
 
-    /** 进入心动模式；[fromHome] 表示从首页卡片进入（无关闭概念）。 */
-    fun enterHeartMode(fromHome: Boolean) {}
+    /** 进入心动模式，并返回入口提示类型（从喜欢歌单当前位置 / 从头 / 未登录）。 */
+    fun enterHeartMode(): HeartModeEntry = HeartModeEntry.FromStart
 
-    /** 退出心动模式并回到进入前的队列位置（首页卡片进入时不提供该操作）。 */
+    /** 退出心动模式，保留当前歌曲并在「我喜欢的音乐」里按最后播过的喜欢歌曲继续。 */
     fun exitHeartMode() {}
 
     /** 歌手页的专辑列表。 */

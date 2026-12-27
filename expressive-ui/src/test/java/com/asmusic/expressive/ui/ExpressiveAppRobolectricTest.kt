@@ -354,6 +354,35 @@ class ExpressiveAppRobolectricTest {
     }
 
     @Test
+    fun settingsQualityOptionsMatchNeteaseTiers() {
+        val seed = FakeMusicState()
+        mount(fakePorts(seed))
+        waitForText("每日精选")
+
+        rule.onNodeWithText("我的").performClick()
+        waitForText("账号与登录")
+        scrollAndClick("设置")
+        waitForText("浅色")
+
+        rule.mainClock.autoAdvance = true
+        rule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("Wi‑Fi 音质"))
+        rule.mainClock.autoAdvance = false
+        waitForText("Wi‑Fi 音质")
+        waitForText("标准")
+        waitForText("极高")
+        waitForText("无损")
+        waitForText("Hi-Res")
+        rule.onAllNodesWithText("较高").assertCountEquals(0)
+        rule.onAllNodesWithText("高品质").assertCountEquals(0)
+
+        rule.onAllNodesWithText("Hi-Res").onFirst().performClick()
+        rule.runOnIdle { assertEquals("hires", seed.preferences.value.wifiQuality) }
+
+        rule.onAllNodesWithText("极高").onFirst().performClick()
+        rule.runOnIdle { assertEquals("exhigh", seed.preferences.value.wifiQuality) }
+    }
+
+    @Test
     fun settingsPersistAppearanceAndReducedMotion() {
         val seed = FakeMusicState()
         mount(fakePorts(seed))
@@ -590,6 +619,7 @@ class ExpressiveAppRobolectricTest {
 
         rule.onNodeWithText("开启心动").performSemanticsAction(SemanticsActions.OnClick)
         waitForText("退出心动模式")
+        waitForText("已开启心动模式：下一首将转入「我喜欢的音乐」从头开始播放")
         assertTrue(
             "active heart page should replace the start button instead of adding another one",
             rule.onAllNodesWithText("开启心动").fetchSemanticsNodes().isEmpty(),
@@ -598,10 +628,33 @@ class ExpressiveAppRobolectricTest {
 
         rule.onNodeWithText("退出心动模式").performSemanticsAction(SemanticsActions.OnClick)
         waitForText("开启心动")
+        waitForText("已退出心动模式，将留在「我喜欢的音乐」继续播放")
         assertTrue(
             "after stopping heart mode the page should only offer the start button again",
             rule.onAllNodesWithText("退出心动模式").fetchSemanticsNodes().isEmpty(),
         )
+    }
+
+    @Test
+    fun enteringHeartModeWhilePlayingLikedSongPromptsContinueFromCurrentPosition() {
+        val seed = FakeMusicState()
+        seed.likedKeys += seed.tracks[1].key
+        seed.play(seed.tracks, seed.tracks[1].key)
+        mount(fakePorts(seed))
+        waitForText("每日精选")
+        rule.onNodeWithContentDescription("心动模式挂件").performTouchInput {
+            down(center)
+            repeat(30) {
+                advanceEventTime(24)
+                moveBy(Offset(0f, 50f))
+            }
+            up()
+        }
+        waitForText("开启心动")
+
+        rule.onNodeWithText("开启心动").performSemanticsAction(SemanticsActions.OnClick)
+        waitForText("退出心动模式")
+        waitForText("已开启心动模式：下一首将从当前歌曲在「我喜欢的音乐」中的位置继续播放")
     }
 
     @Test

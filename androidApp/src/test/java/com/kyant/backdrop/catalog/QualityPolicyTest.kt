@@ -18,6 +18,24 @@ class QualityPolicyTest {
     ) = SongQuality(quality = quality, playable = playable)
 
     @Test
+    fun normalizeLevelAcceptsOnlyNeteaseSettingTiers() {
+        assertEquals("standard", QualityPolicy.normalizeLevel("standard"))
+        assertEquals("exhigh", QualityPolicy.normalizeLevel("exhigh"))
+        assertEquals("lossless", QualityPolicy.normalizeLevel("lossless"))
+        assertEquals("hires", QualityPolicy.normalizeLevel("hires"))
+        assertEquals("hires", QualityPolicy.normalizeLevel(" Hi-Res "))
+    }
+
+    @Test
+    fun normalizeLevelMigratesLegacyHigherAndFallsBackOnUnknownValues() {
+        assertEquals("exhigh", QualityPolicy.normalizeLevel("higher"))
+        assertEquals("exhigh", QualityPolicy.normalizeLevel("jyeffect"))
+        assertEquals("exhigh", QualityPolicy.normalizeLevel("sky"))
+        assertEquals("exhigh", QualityPolicy.normalizeLevel(""))
+        assertEquals("exhigh", QualityPolicy.normalizeLevel(null))
+    }
+
+    @Test
     fun defaultLevelFollowsNetwork() {
         assertEquals("lossless", QualityPolicy.defaultLevel(true, "lossless", "exhigh"))
         assertEquals("exhigh", QualityPolicy.defaultLevel(false, "lossless", "exhigh"))

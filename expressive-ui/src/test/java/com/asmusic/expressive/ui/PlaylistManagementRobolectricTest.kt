@@ -621,6 +621,38 @@ class PlaylistManagementRobolectricTest {
     }
 
     @Test
+    fun ownedOnlinePlaylistDeletesWithConfirmationAndCanBeUndoneFromSnackbar() {
+        val seed = FakeMusicState()
+        val onlineTracks =
+            seed.tracks.take(2).map {
+                it.copy(key = "wy:${it.key.substringAfter(':')}", platformId = "wy", platformLabel = "网易云音乐")
+            }
+        val online = seed.addOnlinePlaylist(name = "我的在线歌单", tracks = onlineTracks)
+        val originalKeys = online.tracks.map { it.key }
+        mount(fakePorts(seed))
+        openLibrary()
+        scrollAndClick("我的在线歌单")
+        waitForText("我的歌单 · 网易云")
+        waitForText("夜航信号")
+
+        rule.onNodeWithContentDescription("歌单管理").performClick()
+        waitForText("删除歌单")
+        rule.onNodeWithText("删除歌单").performClick()
+        waitForText("删除后会同步从网易云音乐移除这张歌单；歌单里的歌曲仍保留在曲库中，短时间内可撤销。")
+        rule.onNodeWithText("删除").performClick()
+
+        waitForText("已删除歌单《我的在线歌单》")
+        waitForText("撤销")
+        assertTrue(seed.onlinePlaylists.isEmpty())
+
+        rule.onNodeWithText("撤销").performClick()
+        waitForText("已恢复歌单《我的在线歌单》，共 2 首歌曲")
+        val restored = seed.onlinePlaylists.single()
+        assertEquals("我的在线歌单", restored.name)
+        assertEquals(originalKeys, restored.tracks.map { it.key })
+    }
+
+    @Test
     fun localPlaylistMenuMovesPlaylistUpAmongLocalPlaylists() {
         val seed = FakeMusicState()
         seed.addLocalPlaylist("周末歌单")

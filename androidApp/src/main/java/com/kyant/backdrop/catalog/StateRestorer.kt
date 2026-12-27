@@ -28,8 +28,8 @@ internal class StateRestorer(
         state.detailTopStyle = detailTopStyle(config.detailTopStyle)
         state.audioCacheLimitMb = config.audioCacheLimitMb
         state.weekGoalMinutes = config.weekGoalMinutes
-        state.wifiQuality = config.wifiQuality
-        state.mobileQuality = config.mobileQuality
+        state.wifiQuality = QualityPolicy.normalizeLevel(config.wifiQuality)
+        state.mobileQuality = QualityPolicy.normalizeLevel(config.mobileQuality)
         state.wordByWord = config.wordByWord
         state.showTranslation = config.showTranslation
         state.lyricGlow = config.lyricGlow

@@ -10,9 +10,9 @@ import org.json.JSONObject
 /** Extra playback state that is not part of the normal up-next queue. */
 data class PlaybackSourceContext(
     val heartMode: Boolean = false,
-    val heartModeFromHome: Boolean = false,
     val heartSavedQueue: List<Song> = emptyList(),
     val heartSavedIndex: Int = 0,
+    val heartLastPlayedLikedId: Long? = null,
 )
 
 /** Complete state needed to restore the player bar/queue after a cold start. */
@@ -63,9 +63,9 @@ internal object PlaybackSnapshotCodec {
                 "source",
                 JSONObject()
                     .put("heartMode", source.heartMode)
-                    .put("heartModeFromHome", source.heartModeFromHome)
                     .put("heartSavedQueue", heartQueueJson)
-                    .put("heartSavedIndex", heartQueueIndex),
+                    .put("heartSavedIndex", heartQueueIndex)
+                    .put("heartLastPlayedLikedId", source.heartLastPlayedLikedId ?: JSONObject.NULL),
             ).toString()
     }
 
@@ -111,9 +111,13 @@ internal object PlaybackSnapshotCodec {
                 source =
                     PlaybackSourceContext(
                         heartMode = sourceObj?.optBoolean("heartMode", false) ?: false,
-                        heartModeFromHome = sourceObj?.optBoolean("heartModeFromHome", false) ?: false,
                         heartSavedQueue = heartQueue,
                         heartSavedIndex = heartIndex,
+                        heartLastPlayedLikedId =
+                            sourceObj
+                                ?.takeIf { it.has("heartLastPlayedLikedId") && !it.isNull("heartLastPlayedLikedId") }
+                                ?.optLong("heartLastPlayedLikedId")
+                                ?.takeIf { it > 0L },
                     ),
             )
         }.getOrNull()

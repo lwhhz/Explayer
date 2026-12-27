@@ -56,9 +56,9 @@ import java.util.Locale
 private val QUALITY_OPTIONS =
     listOf(
         "standard" to "标准",
-        "higher" to "较高",
-        "exhigh" to "高品质",
+        "exhigh" to "极高",
         "lossless" to "无损",
+        "hires" to "Hi-Res",
     )
 
 private val LYRIC_SIZES = listOf(19f to "小", 23f to "标准", 28f to "大", 33f to "特大")

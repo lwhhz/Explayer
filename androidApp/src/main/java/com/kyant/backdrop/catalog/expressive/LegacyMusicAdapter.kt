@@ -34,6 +34,7 @@ import com.asmusic.expressive.ui.port.CoverColorModeUi
 import com.asmusic.expressive.ui.port.DetailUi
 import com.asmusic.expressive.ui.port.DownloadQualityUi
 import com.asmusic.expressive.ui.port.FolderPlaylistMeta
+import com.asmusic.expressive.ui.port.HeartModeEntryUi
 import com.asmusic.expressive.ui.port.ImportFlowArguments
 import com.asmusic.expressive.ui.port.ImportFlowIds
 import com.asmusic.expressive.ui.port.ImportFlowPhaseUi
@@ -53,6 +54,9 @@ import com.asmusic.expressive.ui.port.LyricsPort
 import com.asmusic.expressive.ui.port.LyricsUi
 import com.asmusic.expressive.ui.port.MotionModeUi
 import com.asmusic.expressive.ui.port.MusicPorts
+import com.asmusic.expressive.ui.port.OnlinePlaylistDeleteResultUi
+import com.asmusic.expressive.ui.port.OnlinePlaylistUndoSnapshotUi
+import com.asmusic.expressive.ui.port.OnlinePlaylistWithTracksResultUi
 import com.asmusic.expressive.ui.port.PageData
 import com.asmusic.expressive.ui.port.PlayModeUi
 import com.asmusic.expressive.ui.port.PlaybackProgress
@@ -95,6 +99,7 @@ import com.kyant.backdrop.catalog.appstore.music.AudioQuality
 import com.kyant.backdrop.catalog.appstore.music.CacheScope
 import com.kyant.backdrop.catalog.appstore.music.CommentItem
 import com.kyant.backdrop.catalog.appstore.music.CommentPage
+import com.kyant.backdrop.catalog.appstore.music.HeartModeEntry
 import com.kyant.backdrop.catalog.appstore.music.LocalPlaylist
 import com.kyant.backdrop.catalog.appstore.music.LocalPlaylistOrigin
 import com.kyant.backdrop.catalog.appstore.music.LyricLine
@@ -104,6 +109,7 @@ import com.kyant.backdrop.catalog.appstore.music.MusicLoadErrorKind
 import com.kyant.backdrop.catalog.appstore.music.MusicLoadResult
 import com.kyant.backdrop.catalog.appstore.music.MusicPlatform
 import com.kyant.backdrop.catalog.appstore.music.MusicState
+import com.kyant.backdrop.catalog.appstore.music.OnlinePlaylistBatchCreateOutcome
 import com.kyant.backdrop.catalog.appstore.music.PDONE_CATALOG_COMMIT
 import com.kyant.backdrop.catalog.appstore.music.PdoneScriptSources
 import com.kyant.backdrop.catalog.appstore.music.PlayMode
@@ -1138,7 +1144,12 @@ class LegacyMusicAdapter(
 
             override fun setPlaybackQuality(level: String?) = bridge.setPlaybackQuality(level)
 
-            override fun enterHeartMode(fromHome: Boolean) = bridge.enterHeartMode(fromHome)
+            override fun enterHeartMode(): HeartModeEntryUi =
+                when (bridge.enterHeartMode()) {
+                    HeartModeEntry.FromLiked -> HeartModeEntryUi.FromLiked
+                    HeartModeEntry.FromStart -> HeartModeEntryUi.FromStart
+                    HeartModeEntry.Unavailable -> HeartModeEntryUi.Unavailable
+                }
 
             override fun exitHeartMode() = bridge.exitHeartMode()
 
@@ -1584,6 +1595,51 @@ class LegacyMusicAdapter(
                 return safe(null) { bridge.createOnlinePlaylist(name)?.toUi(PlaylistKindUi.Playlist) }
             }
 
+            override suspend fun createOnlinePlaylistWithTracks(
+                name: String,
+                tracks: List<TrackUi>,
+            ): OnlinePlaylistWithTracksResultUi {
+                val songs =
+                    tracks
+                        .asSequence()
+                        .filter { !it.isLocal && (it.platformId.isBlank() || it.platformId == "wy") }
+                        .mapNotNull { songOf(it) }
+                        .filter { it.platform == MusicPlatform.Netease }
+                        .filter {
+                            it.sourceId.toLongOrNull()?.let { id -> id > 0L } == true || it.id > 0L
+                        }.distinctBy {
+                            it.sourceId.toLongOrNull()?.takeIf { id -> id > 0L } ?: it.id
+                        }.take(50)
+                        .toList()
+                if (songs.isEmpty()) return OnlinePlaylistWithTracksResultUi.NoTracks
+                return when (
+                    val outcome =
+                        safe<OnlinePlaylistBatchCreateOutcome>(OnlinePlaylistBatchCreateOutcome.CreateFailed) {
+                            bridge.createOnlinePlaylistWithSongs(name, songs)
+                        }
+                ) {
+                    OnlinePlaylistBatchCreateOutcome.NotLoggedIn -> {
+                        OnlinePlaylistWithTracksResultUi.NotLoggedIn
+                    }
+
+                    OnlinePlaylistBatchCreateOutcome.InvalidRequest -> {
+                        OnlinePlaylistWithTracksResultUi.NoTracks
+                    }
+
+                    OnlinePlaylistBatchCreateOutcome.CreateFailed -> {
+                        OnlinePlaylistWithTracksResultUi.CreateFailed
+                    }
+
+                    is OnlinePlaylistBatchCreateOutcome.Created -> {
+                        OnlinePlaylistWithTracksResultUi.Created(
+                            playlist = outcome.result.playlist.toUi(PlaylistKindUi.Playlist),
+                            requestedCount = outcome.result.requestedCount,
+                            addedCount = outcome.result.addedCount,
+                        )
+                    }
+                }
+            }
+
             override suspend fun addTrackToOnlinePlaylist(
                 playlistId: Long,
                 track: TrackUi,
@@ -1614,6 +1670,89 @@ class LegacyMusicAdapter(
                         (direct ?: cached)?.takeIf { it > 0L } ?: return false
                     }
                 return safe(false) { bridge.reorderOnlinePlaylist(playlistId, ids) }
+            }
+
+            override suspend fun deleteOnlinePlaylist(
+                playlistId: Long,
+                title: String,
+            ): OnlinePlaylistDeleteResultUi {
+                if (playlistId <= 0L) return OnlinePlaylistDeleteResultUi.DeleteFailed
+                // 先读取歌曲快照；读取失败就不删除，避免删掉后无法恢复。
+                val load =
+                    try {
+                        bridge.playlistSongsResult(playlistId)
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (_: Throwable) {
+                        return OnlinePlaylistDeleteResultUi.ReadFailed
+                    }
+                if (load.error != null) return OnlinePlaylistDeleteResultUi.ReadFailed
+                val deleted = safe(false) { bridge.deleteOnlinePlaylist(playlistId) }
+                if (!deleted) return OnlinePlaylistDeleteResultUi.DeleteFailed
+                return OnlinePlaylistDeleteResultUi.Deleted(
+                    OnlinePlaylistUndoSnapshotUi(
+                        name = title.trim(),
+                        tracks = load.value.map { it.toUi() },
+                    ),
+                )
+            }
+
+            override suspend fun restoreOnlinePlaylist(snapshot: OnlinePlaylistUndoSnapshotUi): OnlinePlaylistWithTracksResultUi {
+                val name = snapshot.name.trim()
+                if (name.isEmpty()) return OnlinePlaylistWithTracksResultUi.CreateFailed
+                if (snapshot.tracks.isEmpty()) {
+                    val created =
+                        safe<PlaylistUi?>(null) {
+                            bridge.createOnlinePlaylist(name)?.toUi(PlaylistKindUi.Playlist)
+                        }
+                    return if (created == null) {
+                        OnlinePlaylistWithTracksResultUi.CreateFailed
+                    } else {
+                        OnlinePlaylistWithTracksResultUi.Created(
+                            playlist = created,
+                            requestedCount = 0,
+                            addedCount = 0,
+                        )
+                    }
+                }
+                val songs =
+                    snapshot.tracks
+                        .asSequence()
+                        .filter { !it.isLocal && (it.platformId.isBlank() || it.platformId == "wy") }
+                        .mapNotNull { songOf(it) }
+                        .filter { it.platform == MusicPlatform.Netease }
+                        .filter {
+                            it.sourceId.toLongOrNull()?.let { id -> id > 0L } == true || it.id > 0L
+                        }.distinctBy {
+                            it.sourceId.toLongOrNull()?.takeIf { id -> id > 0L } ?: it.id
+                        }.toList()
+                if (songs.isEmpty()) return OnlinePlaylistWithTracksResultUi.NoTracks
+                return when (
+                    val outcome =
+                        safe<OnlinePlaylistBatchCreateOutcome>(OnlinePlaylistBatchCreateOutcome.CreateFailed) {
+                            bridge.createOnlinePlaylistWithSongs(name, songs, maxSongs = Int.MAX_VALUE)
+                        }
+                ) {
+                    OnlinePlaylistBatchCreateOutcome.NotLoggedIn -> {
+                        OnlinePlaylistWithTracksResultUi.NotLoggedIn
+                    }
+
+                    OnlinePlaylistBatchCreateOutcome.InvalidRequest -> {
+                        OnlinePlaylistWithTracksResultUi.NoTracks
+                    }
+
+                    OnlinePlaylistBatchCreateOutcome.CreateFailed -> {
+                        OnlinePlaylistWithTracksResultUi.CreateFailed
+                    }
+
+                    is OnlinePlaylistBatchCreateOutcome.Created -> {
+                        OnlinePlaylistWithTracksResultUi.Created(
+                            playlist = outcome.result.playlist.toUi(PlaylistKindUi.Playlist),
+                            requestedCount = outcome.result.requestedCount,
+                            addedCount = outcome.result.addedCount,
+                        )
+                    }
+                }
             }
 
             override suspend fun localTracks(): List<TrackUi> = localFolder(null).allTracks

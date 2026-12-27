@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import com.asmusic.expressive.ui.port.ImportFlowArguments
 import com.asmusic.expressive.ui.port.ImportFlowIds
 import com.asmusic.expressive.ui.port.PlaylistKindUi
+import com.asmusic.expressive.ui.registry.ArtistActionSpec
 import com.asmusic.expressive.ui.registry.BADGE_ATTR_SUBJECT_KIND
 import com.asmusic.expressive.ui.registry.BADGE_SUBJECT_TRACK
 import com.asmusic.expressive.ui.registry.BadgeSpec
@@ -68,6 +69,7 @@ internal fun buildExpressiveRegistries(controller: AppController): ExpressiveReg
         registerDefaultBadges()
         registerDefaultPlaylistCreation(controller)
         registerDefaultPlaylistActions(controller)
+        registerDefaultArtistActions(controller)
         registerDefaultTrackActions(controller)
         registerDefaultPlayerActions(controller)
     }
@@ -114,6 +116,32 @@ private fun ExpressiveRegistries.registerDefaultPlaylistOpenRules(controller: Ap
         matches = { true },
         open = { playlist -> controller.push(AppRoute.PlaylistDetail(playlist)) },
     )
+}
+
+/** 默认歌手页动作：网易云歌手、已登录且已加载可收藏的网易云歌曲时提供「收藏歌单」。 */
+private fun ExpressiveRegistries.registerDefaultArtistActions(controller: AppController) {
+    artistActions.register { target ->
+        val platformId = target.artist.platformId.ifBlank { "wy" }
+        val hasCollectableTrack =
+            target.tracks.any { track ->
+                !track.isLocal && (track.platformId.isBlank() || track.platformId == "wy")
+            }
+        if (platformId == "wy" && platformId in target.loggedInPlatformIds && hasCollectableTrack) {
+            listOf(
+                ArtistActionSpec(
+                    id = "artist-collect-playlist",
+                    label = "收藏歌单",
+                    icon = Icons.Rounded.FavoriteBorder,
+                    priority = 10,
+                ),
+            )
+        } else {
+            emptyList()
+        }
+    }
+    artistActions.registerHandler("artist-collect-playlist") { target ->
+        controller.collectArtistPlaylist(target)
+    }
 }
 
 /** 默认歌曲动作：任意歌曲可「添加到歌单」；位于本地歌单详情时可按当前位置「上移 / 下移」或「从当前歌单移除」。 */
@@ -516,6 +544,19 @@ private fun ExpressiveRegistries.registerDefaultPlaylistActions(controller: AppC
                         )
                     }
                 }
+                if (PlaylistCapabilityIds.DELETE in target.capabilities) {
+                    add(
+                        PlaylistActionSpec(
+                            id = "playlist-delete",
+                            label = "删除歌单",
+                            icon = Icons.Rounded.DeleteOutline,
+                            destructive = true,
+                            priority = 0,
+                            confirmationMessage = "删除后会同步从网易云音乐移除这张歌单；歌单里的歌曲仍保留在曲库中，短时间内可撤销。",
+                            confirmationConfirmLabel = "删除",
+                        ),
+                    )
+                }
             }
         }
     }
@@ -531,6 +572,10 @@ private fun ExpressiveRegistries.registerDefaultPlaylistActions(controller: AppC
     playlistActions.registerHandler("playlist-unsubscribe") { target ->
         val playlistId = target.playlistId.toLongOrNull() ?: return@registerHandler
         controller.setPlaylistSubscribed(playlistId, target.title, subscribe = false)
+    }
+    playlistActions.registerHandler("playlist-delete") { target ->
+        val playlistId = target.playlistId.toLongOrNull() ?: return@registerHandler
+        controller.deleteOnlinePlaylist(playlistId, target.title)
     }
     playlistActions.registerHandler("rename") { target ->
         controller.requestTextInput(

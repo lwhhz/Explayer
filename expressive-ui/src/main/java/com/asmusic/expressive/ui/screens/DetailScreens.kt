@@ -95,6 +95,7 @@ import com.asmusic.expressive.ui.port.ArtistUi
 import com.asmusic.expressive.ui.port.DetailUi
 import com.asmusic.expressive.ui.port.PlaylistUi
 import com.asmusic.expressive.ui.port.TrackUi
+import com.asmusic.expressive.ui.registry.ArtistActionTarget
 import com.asmusic.expressive.ui.registry.BadgeSpec
 import com.asmusic.expressive.ui.registry.LocalExpressiveRegistries
 import com.asmusic.expressive.ui.registry.PlaylistCapabilityIds
@@ -275,7 +276,15 @@ fun ArtistDetailScreen(
     controller: AppController,
     state: AppUiState,
 ) {
+    val registries = LocalExpressiveRegistries.current
     val artist: ArtistUi = route.artist
+    val loggedInPlatformIds =
+        remember(state.player.accounts) {
+            state.player.accounts
+                .filter { it.loggedIn }
+                .map { it.platformId }
+                .toSet()
+        }
     val load =
         rememberLoad("artist", artist.stableKey, state.refreshToken) {
             coroutineScope {
@@ -303,13 +312,37 @@ fun ArtistDetailScreen(
         }
 
         is LoadState.Success -> {
+            val detail = load.value.detail
+            val target =
+                remember(artist, detail.title, detail.tracks, loggedInPlatformIds) {
+                    ArtistActionTarget(
+                        artist = artist,
+                        title = detail.title.ifBlank { artist.name },
+                        tracks = detail.tracks,
+                        loggedInPlatformIds = loggedInPlatformIds,
+                    )
+                }
+            val actions = remember(target) { registries.artistActions.actionsFor(target) }
+            val topActions: (@Composable RowScope.() -> Unit)? =
+                if (actions.isEmpty()) {
+                    null
+                } else {
+                    {
+                        ArtistActionsMenu(
+                            actions = actions,
+                            target = target,
+                            registry = registries.artistActions,
+                        )
+                    }
+                }
             DetailBody(
                 topTitle = "歌手",
-                load = LoadState.Success(load.value.detail),
+                load = LoadState.Success(detail),
                 controller = controller,
                 state = state,
                 circularArt = true,
                 albums = load.value.albums,
+                actions = topActions,
             )
         }
     }

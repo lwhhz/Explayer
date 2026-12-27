@@ -27,11 +27,11 @@ class OnlinePlaylistMappingTest {
         )
 
     @Test
-    fun ownedOnlinePlaylistCarriesEditTracksCapabilityOnly() {
+    fun ownedOnlinePlaylistCarriesEditTracksAndDeleteCapabilities() {
         val ui = playlist(owned = true).toExpressivePlaylist()
 
         assertEquals(PlaylistKindUi.Playlist, ui.kind)
-        assertEquals(setOf(PlaylistCapabilityIds.EDIT_TRACKS), ui.capabilities)
+        assertEquals(setOf(PlaylistCapabilityIds.EDIT_TRACKS, PlaylistCapabilityIds.DELETE), ui.capabilities)
         assertFalse(PlaylistCapabilityIds.SUBSCRIBE in ui.capabilities)
         assertFalse(ui.subscribed)
     }

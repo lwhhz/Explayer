@@ -62,10 +62,19 @@ interface MusicApi {
     /** 本人创建的网易云歌单：新建并返回云端歌单 id。 */
     suspend fun createPlaylist(name: String): Long? = null
 
+    /** 本人创建的网易云歌单：删除并同步云端。 */
+    suspend fun deletePlaylist(playlistId: Long): Boolean = false
+
     /** 本人创建的网易云歌单：添加 / 移除一首网易云歌曲，真实写入云端。 */
     suspend fun addSongToPlaylist(
         playlistId: Long,
         songId: Long,
+    ): Boolean = false
+
+    /** 本人创建的网易云歌单：批量添加网易云歌曲，真实写入云端。 */
+    suspend fun addSongsToPlaylist(
+        playlistId: Long,
+        songIds: List<Long>,
     ): Boolean = false
 
     suspend fun removeSongFromPlaylist(

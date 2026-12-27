@@ -2,6 +2,7 @@ package com.asmusic.expressive.ui.registry
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Subtitles
+import com.asmusic.expressive.ui.port.ArtistUi
 import com.asmusic.expressive.ui.port.PlaylistKindUi
 import com.asmusic.expressive.ui.port.PlaylistUi
 import com.asmusic.expressive.ui.port.TrackUi
@@ -226,5 +227,40 @@ class ExtensionRegistriesTest {
         assertFalse(registry.actionsFor(kugou).first { it.id == "comments" }.isVisible)
         val local = PlayerActionContext(track = track.copy(platformId = "local", platformLabel = "本地", isLocal = true))
         assertTrue(registry.visibleActionsFor(local).any { it.id == "comments" })
+    }
+
+    @Test
+    fun fakeArtistActionIsListedAndDispatchedWithoutTouchingArtistScreen() {
+        val registry = ArtistActionRegistry()
+        val target =
+            ArtistActionTarget(
+                artist = ArtistUi(id = 7L, name = "林间电台"),
+                tracks = listOf(track),
+                loggedInPlatformIds = setOf("wy"),
+            )
+        val invoked = mutableListOf<ArtistActionTarget>()
+        registry.register {
+            listOf(
+                ArtistActionSpec(id = "artist-collect-playlist", label = "收藏歌单", priority = 5),
+                ArtistActionSpec(id = "fake-artist-share", label = "假歌手动作", priority = 9),
+                ArtistActionSpec(id = "disabled-artist-action", label = "停用动作", enabled = false, priority = 20),
+                ArtistActionSpec(id = " ", label = "无效动作"),
+            )
+        }
+        registry.register { listOf(ArtistActionSpec(id = "extra-artist-action", label = "扩展动作", priority = 8)) }
+        registry.registerHandler("fake-artist-share") { invoked += it }
+
+        val actions = registry.actionsFor(target)
+        assertEquals(
+            listOf("disabled-artist-action", "fake-artist-share", "extra-artist-action", "artist-collect-playlist"),
+            actions.map { it.id },
+        )
+        assertFalse(actions.first { it.id == "disabled-artist-action" }.enabled)
+
+        assertTrue(registry.perform("fake-artist-share", target))
+        assertEquals(listOf(target), invoked)
+        assertFalse(registry.perform("disabled-artist-action", target))
+        assertFalse(registry.perform("unknown-artist-action", target))
+        assertEquals(1, invoked.size)
     }
 }

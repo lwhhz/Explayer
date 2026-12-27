@@ -167,7 +167,12 @@ internal fun Playlist.toExpressivePlaylist(kindOverride: PlaylistKindUi? = null)
                 if (id <= 0L) return@buildSet
                 when {
                     resolvedKind == PlaylistKindUi.Playlist && kind == PlaylistKind.Custom -> {
-                        add(if (owned) PlaylistCapabilityIds.EDIT_TRACKS else PlaylistCapabilityIds.SUBSCRIBE)
+                        if (owned) {
+                            add(PlaylistCapabilityIds.EDIT_TRACKS)
+                            add(PlaylistCapabilityIds.DELETE)
+                        } else {
+                            add(PlaylistCapabilityIds.SUBSCRIBE)
+                        }
                     }
 
                     // 「我喜欢的音乐」同样支持排序和添加到歌单，但保持 Liked 类型与专属卡片展示。

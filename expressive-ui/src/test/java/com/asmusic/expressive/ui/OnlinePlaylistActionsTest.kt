@@ -48,9 +48,12 @@ class OnlinePlaylistActionsTest {
         val ownedTarget = owned.toUi().toPlaylistActionTarget()
 
         assertTrue(PlaylistCapabilityIds.EDIT_TRACKS in owned.toUi().capabilities)
+        assertTrue(PlaylistCapabilityIds.DELETE in owned.toUi().capabilities)
         val ownedActions = registries.playlistActions.actionsFor(ownedTarget)
-        assertEquals(listOf("playlist-cover-shape"), ownedActions.map { it.id })
-        assertEquals("自定义封面形状", ownedActions.single().label)
+        assertEquals(listOf("playlist-cover-shape", "playlist-delete"), ownedActions.map { it.id })
+        assertEquals("自定义封面形状", ownedActions.first { it.id == "playlist-cover-shape" }.label)
+        assertEquals("删除歌单", ownedActions.first { it.id == "playlist-delete" }.label)
+        assertTrue(ownedActions.first { it.id == "playlist-delete" }.destructive)
         assertTrue(registries.playlistActions.perform("playlist-cover-shape", ownedTarget))
         assertEquals(
             owned.toUi().stableKey,

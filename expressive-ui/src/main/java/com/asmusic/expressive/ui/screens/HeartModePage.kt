@@ -103,6 +103,7 @@ import com.asmusic.expressive.ui.design.ExpressiveShapes
 import com.asmusic.expressive.ui.design.LocalPlaylistCoverShapeIds
 import com.asmusic.expressive.ui.design.LocalReduceMotion
 import com.asmusic.expressive.ui.design.toExpressiveShape
+import com.asmusic.expressive.ui.port.HeartModeEntryUi
 import com.asmusic.expressive.ui.port.PlaylistUi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -747,12 +748,23 @@ private fun HeartModePageContent(
 
             active -> {
                 controller.ports.player.exitHeartMode()
-                controller.showMessage("已退出心动模式")
+                controller.showMessage("已退出心动模式，将留在「我喜欢的音乐」继续播放")
             }
 
             else -> {
-                controller.ports.player.enterHeartMode(true)
-                controller.showMessage("已开启心动模式：红心老歌与新歌交替推荐")
+                when (controller.ports.player.enterHeartMode()) {
+                    HeartModeEntryUi.FromLiked -> {
+                        controller.showMessage("已开启心动模式：下一首将从当前歌曲在「我喜欢的音乐」中的位置继续播放")
+                    }
+
+                    HeartModeEntryUi.FromStart -> {
+                        controller.showMessage("已开启心动模式：下一首将转入「我喜欢的音乐」从头开始播放")
+                    }
+
+                    HeartModeEntryUi.Unavailable -> {
+                        Unit
+                    }
+                }
             }
         }
     }

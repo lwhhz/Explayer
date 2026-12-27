@@ -12,6 +12,23 @@ import com.kyant.backdrop.catalog.appstore.music.SongQuality
  *   请求音质存在但不可播放（账号无权限）时为 true；请求档位不存在则为 false。
  */
 internal object QualityPolicy {
+    const val DEFAULT_LEVEL: String = "exhigh"
+
+    private val SETTING_LEVELS = setOf("standard", "exhigh", "lossless", "hires")
+
+    /**
+     * 设置页音质白名单归一化：只接受 standard / exhigh / lossless / hires。
+     * 旧版本保存的 higher 迁移到 exhigh（两类旧标签都曾对应 320K 档），未知 / 空值回落到默认档。
+     */
+    fun normalizeLevel(level: String?): String {
+        val key = level?.trim()?.lowercase()?.replace("-", "")
+        return when {
+            key == "higher" -> "exhigh"
+            key != null && key in SETTING_LEVELS -> key
+            else -> DEFAULT_LEVEL
+        }
+    }
+
     fun defaultLevel(
         onWifi: Boolean,
         wifiQuality: String,

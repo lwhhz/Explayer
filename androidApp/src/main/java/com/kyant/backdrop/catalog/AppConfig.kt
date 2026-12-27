@@ -285,15 +285,15 @@ class AppConfig(
 
     /** Highest default quality on Wi-Fi / mobile data (AudioQuality.level). */
     var wifiQuality: String
-        get() = prefs.getString("wifi_quality", "exhigh") ?: "exhigh"
+        get() = QualityPolicy.normalizeLevel(prefs.getString("wifi_quality", QualityPolicy.DEFAULT_LEVEL))
         set(value) {
-            prefs.edit().putString("wifi_quality", value).apply()
+            prefs.edit().putString("wifi_quality", QualityPolicy.normalizeLevel(value)).apply()
         }
 
     var mobileQuality: String
-        get() = prefs.getString("mobile_quality", "exhigh") ?: "exhigh"
+        get() = QualityPolicy.normalizeLevel(prefs.getString("mobile_quality", QualityPolicy.DEFAULT_LEVEL))
         set(value) {
-            prefs.edit().putString("mobile_quality", value).apply()
+            prefs.edit().putString("mobile_quality", QualityPolicy.normalizeLevel(value)).apply()
         }
 
     /** Playback order: Sequential / LoopAll / RepeatOne / Shuffle. */

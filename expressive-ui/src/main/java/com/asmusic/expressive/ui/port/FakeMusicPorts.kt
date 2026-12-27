@@ -96,6 +96,10 @@ class FakeMusicState {
     val onlinePlaylists = mutableListOf<FakeOnlinePlaylist>()
     private var nextOnlinePlaylistId = 5001L
     var onlineWriteSucceeds: Boolean = true
+    var onlineBatchAddFails: Boolean = false
+    val onlineCreateWithTracksCalls = mutableListOf<Pair<String, List<String>>>()
+    val onlineDeleteCalls = mutableListOf<Long>()
+    val onlineRestoreCalls = mutableListOf<OnlinePlaylistUndoSnapshotUi>()
     val subscribedOnlineIds = mutableSetOf<Long>()
 
     /** 指向 [onlinePlaylists] 中代表「我喜欢的音乐」的在线歌单；null 表示测试未启用该歌单。 */
@@ -255,6 +259,7 @@ class FakeOnlinePlaylist(
                 buildSet {
                     if (owned) {
                         add(PlaylistCapabilityIds.EDIT_TRACKS)
+                        add(PlaylistCapabilityIds.DELETE)
                     } else {
                         add(PlaylistCapabilityIds.SUBSCRIBE)
                     }
@@ -324,8 +329,16 @@ fun fakePorts(seed: FakeMusicState = FakeMusicState()): MusicPorts {
 
             override fun setPlaybackQuality(level: String?) = Unit
 
-            override fun enterHeartMode(fromHome: Boolean) {
+            override fun enterHeartMode(): HeartModeEntryUi {
+                val current = seed.session.value.current
+                val entry =
+                    if (current != null && current.key in seed.likedKeys) {
+                        HeartModeEntryUi.FromLiked
+                    } else {
+                        HeartModeEntryUi.FromStart
+                    }
                 seed.session.value = seed.session.value.copy(heartMode = true)
+                return entry
             }
 
             override fun exitHeartMode() {
@@ -695,6 +708,32 @@ fun fakePorts(seed: FakeMusicState = FakeMusicState()): MusicPorts {
                 return seed.addOnlinePlaylist(clean).toUi()
             }
 
+            override suspend fun createOnlinePlaylistWithTracks(
+                name: String,
+                tracks: List<TrackUi>,
+            ): OnlinePlaylistWithTracksResultUi {
+                val clean = name.trim()
+                val eligible =
+                    tracks
+                        .filter { !it.isLocal && (it.platformId.isBlank() || it.platformId == "wy") }
+                        .distinctBy { it.key }
+                        .take(50)
+                seed.onlineCreateWithTracksCalls += clean to eligible.map { it.key }
+                if (eligible.isEmpty()) return OnlinePlaylistWithTracksResultUi.NoTracks
+                if (!seed.session.value.loggedIn) return OnlinePlaylistWithTracksResultUi.NotLoggedIn
+                if (clean.isEmpty() || !seed.onlineWriteSucceeds) {
+                    return OnlinePlaylistWithTracksResultUi.CreateFailed
+                }
+                val created = seed.addOnlinePlaylist(clean)
+                val added = if (seed.onlineBatchAddFails) 0 else eligible.size
+                if (!seed.onlineBatchAddFails) created.tracks += eligible
+                return OnlinePlaylistWithTracksResultUi.Created(
+                    playlist = created.toUi(),
+                    requestedCount = eligible.size,
+                    addedCount = added,
+                )
+            }
+
             override suspend fun addTrackToOnlinePlaylist(
                 playlistId: Long,
                 track: TrackUi,
@@ -726,6 +765,57 @@ fun fakePorts(seed: FakeMusicState = FakeMusicState()): MusicPorts {
                 playlist.tracks.clear()
                 playlist.tracks += ordered
                 return true
+            }
+
+            override suspend fun deleteOnlinePlaylist(
+                playlistId: Long,
+                title: String,
+            ): OnlinePlaylistDeleteResultUi {
+                if (!seed.session.value.loggedIn) return OnlinePlaylistDeleteResultUi.NotLoggedIn
+                if (!seed.onlineWriteSucceeds || seed.likedPlaylistId == playlistId) {
+                    return OnlinePlaylistDeleteResultUi.DeleteFailed
+                }
+                val playlist =
+                    seed.onlinePlaylists.firstOrNull { it.id == playlistId && it.owned }
+                        ?: return OnlinePlaylistDeleteResultUi.DeleteFailed
+                seed.onlineDeleteCalls += playlistId
+                val snapshot =
+                    OnlinePlaylistUndoSnapshotUi(
+                        name = playlist.name.ifBlank { title.trim() },
+                        tracks = playlist.tracks.toList(),
+                    )
+                seed.onlinePlaylists.remove(playlist)
+                return OnlinePlaylistDeleteResultUi.Deleted(snapshot)
+            }
+
+            override suspend fun restoreOnlinePlaylist(snapshot: OnlinePlaylistUndoSnapshotUi): OnlinePlaylistWithTracksResultUi {
+                seed.onlineRestoreCalls += snapshot
+                val clean = snapshot.name.trim()
+                if (!seed.session.value.loggedIn) return OnlinePlaylistWithTracksResultUi.NotLoggedIn
+                if (clean.isEmpty() || !seed.onlineWriteSucceeds) {
+                    return OnlinePlaylistWithTracksResultUi.CreateFailed
+                }
+                if (snapshot.tracks.isEmpty()) {
+                    val created = seed.addOnlinePlaylist(clean)
+                    return OnlinePlaylistWithTracksResultUi.Created(
+                        playlist = created.toUi(),
+                        requestedCount = 0,
+                        addedCount = 0,
+                    )
+                }
+                val eligible =
+                    snapshot.tracks
+                        .filter { !it.isLocal && (it.platformId.isBlank() || it.platformId == "wy") }
+                        .distinctBy { it.key }
+                if (eligible.isEmpty()) return OnlinePlaylistWithTracksResultUi.NoTracks
+                val created = seed.addOnlinePlaylist(clean)
+                val added = if (seed.onlineBatchAddFails) 0 else eligible.size
+                if (!seed.onlineBatchAddFails) created.tracks += eligible
+                return OnlinePlaylistWithTracksResultUi.Created(
+                    playlist = created.toUi(),
+                    requestedCount = eligible.size,
+                    addedCount = added,
+                )
             }
 
             override fun hasLocalPermission() = false

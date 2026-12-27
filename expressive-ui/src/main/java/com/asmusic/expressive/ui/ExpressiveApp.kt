@@ -59,8 +59,10 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -244,10 +246,22 @@ private fun AppShell(
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val message = state.message
-    LaunchedEffect(message) {
+    val messageAction = state.messageAction
+    LaunchedEffect(message, messageAction) {
         if (message != null) {
-            snackbarHostState.showSnackbar(message)
+            val result =
+                snackbarHostState.showSnackbar(
+                    message = message,
+                    actionLabel = messageAction?.label,
+                    withDismissAction = false,
+                    duration = if (messageAction != null) SnackbarDuration.Long else SnackbarDuration.Short,
+                )
+            val actionPerformed = result == SnackbarResult.ActionPerformed
+            // 先清理当前提示，再执行动作，避免动作产生的新提示被 consumeMessage 立刻清掉。
             controller.consumeMessage()
+            if (actionPerformed) {
+                messageAction?.onAction?.invoke()
+            }
         }
     }
     val activeRoute = state.backStack.lastOrNull()

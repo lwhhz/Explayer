@@ -28,6 +28,7 @@ import com.kyant.backdrop.catalog.appstore.music.CommentItem
 import com.kyant.backdrop.catalog.appstore.music.CommentPage
 import com.kyant.backdrop.catalog.appstore.music.DetailTopStyle
 import com.kyant.backdrop.catalog.appstore.music.Fixtures
+import com.kyant.backdrop.catalog.appstore.music.HeartModeEntry
 import com.kyant.backdrop.catalog.appstore.music.LocalPlaylist
 import com.kyant.backdrop.catalog.appstore.music.LyricLine
 import com.kyant.backdrop.catalog.appstore.music.MotionPolicy
@@ -37,6 +38,8 @@ import com.kyant.backdrop.catalog.appstore.music.MusicLoadErrorKind
 import com.kyant.backdrop.catalog.appstore.music.MusicLoadResult
 import com.kyant.backdrop.catalog.appstore.music.MusicPlatform
 import com.kyant.backdrop.catalog.appstore.music.MusicServices
+import com.kyant.backdrop.catalog.appstore.music.OnlinePlaylistBatchCreateOutcome
+import com.kyant.backdrop.catalog.appstore.music.OnlinePlaylistBatchCreateResult
 import com.kyant.backdrop.catalog.appstore.music.PlatformAccount
 import com.kyant.backdrop.catalog.appstore.music.PlatformAlbum
 import com.kyant.backdrop.catalog.appstore.music.PlatformArtist
@@ -235,6 +238,9 @@ class MusicBridgeImpl(
     /** 心动模式的窗口 / 预取池 / 进入前快照都在 HeartModeSession 里。 */
     private val heartModeSession = HeartModeSession()
 
+    /** 防止退出心动模式后异步拉取的喜欢歌单覆盖用户已经切换的新队列。 */
+    private var heartQueueGeneration = 0
+
     /** 最近播放过的歌曲，用于去重。 */
     private val recentPlayed = ArrayDeque<Long>()
     private var queueIndex = 0
@@ -283,9 +289,9 @@ class MusicBridgeImpl(
             source = {
                 PlaybackSourceContext(
                     heartMode = st.heartMode,
-                    heartModeFromHome = st.heartModeFromHome,
                     heartSavedQueue = heartModeSession.savedQueue.orEmpty(),
                     heartSavedIndex = heartModeSession.savedIndex,
+                    heartLastPlayedLikedId = heartModeSession.lastPlayedLikedId,
                 )
             },
             writeJson = { json -> config.playbackSnapshotJson = json },
@@ -326,8 +332,11 @@ class MusicBridgeImpl(
                     }
                 val context = snapshot.source
                 st.heartMode = context.heartMode
-                st.heartModeFromHome = context.heartModeFromHome
-                heartModeSession.restoreSnapshot(context.heartSavedQueue, context.heartSavedIndex)
+                heartModeSession.restoreSnapshot(
+                    context.heartSavedQueue,
+                    context.heartSavedIndex,
+                    context.heartLastPlayedLikedId,
+                )
             },
         )
     }
@@ -745,7 +754,9 @@ class MusicBridgeImpl(
         OnlinePlaylistRepository(
             loggedIn = { !config.cookie.isNullOrBlank() },
             createPlaylistInCloud = { name -> api.createPlaylist(name) },
+            deletePlaylistInCloud = { playlistId -> api.deletePlaylist(playlistId) },
             addSongInCloud = { playlistId, songId -> api.addSongToPlaylist(playlistId, songId) },
+            addSongsInCloud = { playlistId, songIds -> api.addSongsToPlaylist(playlistId, songIds) },
             removeSongInCloud = { playlistId, songId -> api.removeSongFromPlaylist(playlistId, songId) },
             reorderSongsInCloud = { playlistId, orderedIds -> api.reorderPlaylistSongs(playlistId, orderedIds) },
             setSubscribedInCloud = { playlistId, subscribe -> api.setPlaylistSubscribed(playlistId, subscribe) },
@@ -783,9 +794,69 @@ class MusicBridgeImpl(
         playlistId: Long,
         song: Song,
     ): Boolean {
-        if (song.platform != MusicPlatform.Netease) return false
-        val songId = song.sourceId.toLongOrNull()?.takeIf { it > 0L } ?: song.id.takeIf { it > 0L } ?: return false
+        val songId = song.neteaseSongId() ?: return false
         return onlinePlaylistRepository.addSong(playlistId, songId)
+    }
+
+    override suspend fun createOnlinePlaylistWithSongs(
+        name: String,
+        songs: List<Song>,
+        maxSongs: Int,
+    ): OnlinePlaylistBatchCreateOutcome {
+        val ids =
+            songs
+                .mapNotNull { it.neteaseSongId() }
+                .distinct()
+                .take(maxSongs.coerceAtLeast(0))
+        if (name.isBlank() || ids.isEmpty()) return OnlinePlaylistBatchCreateOutcome.InvalidRequest
+        return when (val result = onlinePlaylistRepository.createWithSongs(name, ids)) {
+            CreateWithSongsResult.NotLoggedIn -> {
+                OnlinePlaylistBatchCreateOutcome.NotLoggedIn
+            }
+
+            CreateWithSongsResult.Invalid -> {
+                OnlinePlaylistBatchCreateOutcome.InvalidRequest
+            }
+
+            CreateWithSongsResult.CreateFailed -> {
+                OnlinePlaylistBatchCreateOutcome.CreateFailed
+            }
+
+            is CreateWithSongsResult.Created -> {
+                val fresh =
+                    withContext(Dispatchers.IO) {
+                        runCatching { api.personalPlaylists() }.getOrNull()
+                    }
+                if (!fresh.isNullOrEmpty()) cache.write("myplaylists:v2", playlistsToJson(fresh))
+                val playlist =
+                    fresh?.firstOrNull { it.id == result.playlistId }
+                        ?: Playlist(
+                            id = result.playlistId,
+                            name = name.trim(),
+                            subtitle = "我的歌单",
+                            songCount = result.addedCount,
+                            kind = PlaylistKind.Custom,
+                            owned = true,
+                        )
+                OnlinePlaylistBatchCreateOutcome.Created(
+                    OnlinePlaylistBatchCreateResult(
+                        playlist = playlist,
+                        requestedCount = result.requestedCount,
+                        addedCount = result.addedCount,
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun Song.neteaseSongId(): Long? {
+        if (platform != MusicPlatform.Netease) return null
+        return sourceId.toLongOrNull()?.takeIf { it > 0L } ?: id.takeIf { it > 0L }
+    }
+
+    override suspend fun deleteOnlinePlaylist(playlistId: Long): Boolean {
+        if (playlistId <= 0L) return false
+        return onlinePlaylistRepository.delete(playlistId)
     }
 
     override suspend fun removeSongFromOnlinePlaylist(
@@ -1236,6 +1307,7 @@ class MusicBridgeImpl(
                 st.durationMs = song.durationMs
                 st.positionMs = 0
                 st.playing = true
+                recordHeartPlayback(song)
                 writeCurrentPlayback()
                 st.playQueue = queue
                 st.queueIndex = queueIndex
@@ -1337,18 +1409,26 @@ class MusicBridgeImpl(
         while (recentPlayed.size > 50) recentPlayed.removeFirst()
     }
 
-    override fun enterHeartMode(fromHome: Boolean) {
-        if (st.heartMode) return
+    override fun enterHeartMode(): HeartModeEntry {
+        if (st.heartMode) return heartModeEntry
         if (!st.loggedIn) {
             showToast("需要登录网易云才能使用心动模式")
-            return
+            return HeartModeEntry.Unavailable
         }
-        heartModeSession.begin(queue, queueIndex)
+        val current = st.currentSong
+        val entryFromLiked =
+            current != null &&
+                current.platform == MusicPlatform.Netease &&
+                (likedSongsCache.any { it.id == current.id } || st.likedIds.contains(current.id))
+        heartModeEntry = if (entryFromLiked) HeartModeEntry.FromLiked else HeartModeEntry.FromStart
+        heartQueueGeneration++
+        heartModeSession.begin(queue, queueIndex, entrySongId = current?.id)
         heartFillPreferLiked = false
         st.heartMode = true
-        st.heartModeFromHome = fromHome
         st.clearHeartRecommended()
         scope.launch {
+            val liked = likedPlaylistSongs()
+            heartModeSession.primeLiked(liked, st.currentSong?.id)
             fillHeartStream(5)
             // 正在播放的歌曲保持不变，等它播完或用户点下一首再进入心动流；
             // 只有进入时本来就没有当前歌曲，才直接起播第一首心动曲。
@@ -1359,24 +1439,57 @@ class MusicBridgeImpl(
                 }
             }
         }
+        return heartModeEntry
     }
 
     override fun exitHeartMode() {
         if (!st.heartMode) return
-        if (st.heartModeFromHome) return
+        val generation = ++heartQueueGeneration
         st.heartMode = false
-        st.heartModeFromHome = false
+        heartModeEntry = HeartModeEntry.FromStart
         st.clearHeartRecommended()
-        val restored = heartModeSession.restore()
+        val currentId = st.currentSong?.id
+        val lastPlayedLikedId = heartModeSession.lastPlayedLikedId
+        val likedSnapshot = likedSongsCache
+        val restored = heartModeSession.finish(likedSnapshot, currentId)
         if (restored != null) {
-            queue = restored.queue
-            queueIndex = restored.index
-            queueController.reset(queue.size, queueIndex, st.playMode)
-            st.playQueue = queue
-            st.queueIndex = queueIndex
-            refreshPlannedShuffleIndex()
+            applyRestoredQueue(restored)
         }
         writeCurrentPlayback()
+        // 喜欢列表还没加载过时先用快照兜底，加载完成后再把队列对齐到最后播过的喜欢歌曲；
+        // 期间用户若重新进入心动模式或开始新队列，就绝不覆盖当前队列。
+        if (likedSnapshot.isEmpty()) {
+            scope.launch {
+                val liked = likedPlaylistSongs()
+                if (liked.isEmpty()) return@launch
+                if (st.heartMode || heartQueueGeneration != generation) return@launch
+                if (st.currentSong?.id != currentId) return@launch
+                val index =
+                    HeartModeAnchorPolicy.exitIndex(
+                        liked = liked,
+                        currentSongId = st.currentSong?.id ?: currentId,
+                        lastPlayedLikedId = lastPlayedLikedId,
+                    )
+                applyRestoredQueue(HeartModeSession.Restored(queue = liked, index = index))
+                writeCurrentPlayback()
+            }
+        }
+    }
+
+    private fun applyRestoredQueue(restored: HeartModeSession.Restored) {
+        queue = restored.queue
+        queueIndex = restored.index
+        queueController.reset(queue.size, queueIndex, st.playMode)
+        st.playQueue = queue
+        st.queueIndex = queueIndex
+        refreshPlannedShuffleIndex()
+    }
+
+    private fun recordHeartPlayback(song: Song) {
+        if (!st.heartMode) return
+        val liked = likedSongsCache
+        if (liked.isEmpty()) return
+        heartModeSession.recordPlayedLiked(song, liked)
     }
 
     /**
@@ -1397,20 +1510,21 @@ class MusicBridgeImpl(
     }
 
     private var heartFillPreferLiked = false
-    private var heartPoolLikedOffset = 0
+    private var heartModeEntry = HeartModeEntry.FromStart
 
     private suspend fun nextLikedOldSong(): Song? {
         val liked = likedPlaylistSongs()
         if (liked.isEmpty()) return null
         val size = liked.size
+        val start = heartModeSession.likedCursor(liked)
         for (step in 0 until size) {
-            val index = (heartPoolLikedOffset + step) % size
+            val index = (start + step) % size
             val song = liked[index]
             if (song.id != st.currentSong?.id &&
                 song.id !in recentPlayed &&
                 !heartModeSession.streamContains(song.id)
             ) {
-                heartPoolLikedOffset = (index + 1) % size
+                heartModeSession.advanceLikedCursor(liked, index)
                 st.addHeartRecommended(song.id)
                 return song
             }
@@ -1478,6 +1592,7 @@ class MusicBridgeImpl(
             likedSongsAt = now
             // 红心状态以云端为准：把这些 id 设为已喜欢，界面心形才是实心。
             st.addLikedIds(songs.map { it.id })
+            if (st.heartMode) heartModeSession.primeLiked(songs, st.currentSong?.id)
         }
         return likedSongsCache
     }
@@ -1485,8 +1600,9 @@ class MusicBridgeImpl(
     /** A new queue was started from a list: heart mode no longer applies. */
     private fun leaveHeartModeForNewQueue() {
         if (!st.heartMode) return
+        heartQueueGeneration++
         st.heartMode = false
-        st.heartModeFromHome = false
+        heartModeEntry = HeartModeEntry.FromStart
         st.clearHeartRecommended()
         heartModeSession.leaveForNewQueue()
     }
@@ -1553,13 +1669,15 @@ class MusicBridgeImpl(
     }
 
     override fun setWifiQuality(level: String) {
-        config.wifiQuality = level
-        st.wifiQuality = level
+        val normalized = QualityPolicy.normalizeLevel(level)
+        config.wifiQuality = normalized
+        st.wifiQuality = normalized
     }
 
     override fun setMobileQuality(level: String) {
-        config.mobileQuality = level
-        st.mobileQuality = level
+        val normalized = QualityPolicy.normalizeLevel(level)
+        config.mobileQuality = normalized
+        st.mobileQuality = normalized
     }
 
     override fun refreshBackgroundPermission() {

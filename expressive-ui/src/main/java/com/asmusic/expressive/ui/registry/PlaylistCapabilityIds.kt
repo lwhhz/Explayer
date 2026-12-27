@@ -17,6 +17,9 @@ object PlaylistCapabilityIds {
     /** 本人创建的在线歌单：支持增删歌曲、重排并同步云端。 */
     const val EDIT_TRACKS: String = "editTracks"
 
+    /** 本人创建的在线歌单：支持删除歌单（含短时撤销）并同步云端。 */
+    const val DELETE: String = "delete"
+
     /** 非本人创建的在线歌单：支持收藏 / 取消收藏并同步云端。 */
     const val SUBSCRIBE: String = "subscribe"
 }

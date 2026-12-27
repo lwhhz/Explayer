@@ -78,6 +78,9 @@ data class TrackUi(
         }
 }
 
+/** 开启心动模式后的入口提示种类：从喜欢歌单当前位置进入、从头进入，或未登录不可用。 */
+enum class HeartModeEntryUi { FromLiked, FromStart, Unavailable }
+
 /** One selectable download quality tier shown in the download-quality sheet. */
 @Immutable
 data class DownloadQualityUi(
@@ -173,6 +176,51 @@ data class ArtistUi(
     val platformId: String = "wy",
     val sourceId: String = "",
 )
+
+/** 创建本人网易云歌单并批量收录歌曲的结果；界面只据结果给出可操作提示。 */
+sealed interface OnlinePlaylistWithTracksResultUi {
+    /** 未登录网易云账号，无法创建在线歌单。 */
+    data object NotLoggedIn : OnlinePlaylistWithTracksResultUi
+
+    /** 没有可收录的网易云歌曲，不发起创建请求。 */
+    data object NoTracks : OnlinePlaylistWithTracksResultUi
+
+    /** 创建歌单请求失败（网络或服务端错误）。 */
+    data object CreateFailed : OnlinePlaylistWithTracksResultUi
+
+    /** 歌单已创建，[addedCount] 为实际成功收录的歌曲数（可能少于 [requestedCount]）。 */
+    @Immutable
+    data class Created(
+        val playlist: PlaylistUi,
+        val requestedCount: Int,
+        val addedCount: Int,
+    ) : OnlinePlaylistWithTracksResultUi
+}
+
+/** 删除在线歌单后可用于短时撤销的快照：原歌单名与歌曲顺序。 */
+@Immutable
+data class OnlinePlaylistUndoSnapshotUi(
+    val name: String,
+    val tracks: List<TrackUi> = emptyList(),
+)
+
+/** 删除本人创建的在线歌单的结果；读取快照失败时不会发起删除，避免产生不可撤销的删除。 */
+sealed interface OnlinePlaylistDeleteResultUi {
+    /** 未登录网易云账号，无法操作云端歌单。 */
+    data object NotLoggedIn : OnlinePlaylistDeleteResultUi
+
+    /** 删除前读取歌单歌曲快照失败，歌单未删除。 */
+    data object ReadFailed : OnlinePlaylistDeleteResultUi
+
+    /** 云端删除失败。 */
+    data object DeleteFailed : OnlinePlaylistDeleteResultUi
+
+    /** 已同步删除，携带可用于短时撤销的快照。 */
+    @Immutable
+    data class Deleted(
+        val snapshot: OnlinePlaylistUndoSnapshotUi,
+    ) : OnlinePlaylistDeleteResultUi
+}
 
 @Immutable
 data class TodayUi(
@@ -529,7 +577,7 @@ interface PlayerPort {
 
     fun setPlaybackQuality(level: String?)
 
-    fun enterHeartMode(fromHome: Boolean)
+    fun enterHeartMode(): HeartModeEntryUi
 
     fun exitHeartMode()
 
@@ -716,6 +764,12 @@ interface LibraryPort {
     /** 新建本人创建的网易云歌单；未登录 / 失败返回 null。 */
     suspend fun createOnlinePlaylist(name: String): PlaylistUi? = null
 
+    /** 新建本人网易云歌单并批量收录网易云歌曲（上限 50 首）；无可用歌曲时不发起创建请求。 */
+    suspend fun createOnlinePlaylistWithTracks(
+        name: String,
+        tracks: List<TrackUi>,
+    ): OnlinePlaylistWithTracksResultUi = OnlinePlaylistWithTracksResultUi.CreateFailed
+
     /** 把一首网易云歌曲加入本人创建的在线歌单并同步云端。 */
     suspend fun addTrackToOnlinePlaylist(
         playlistId: Long,
@@ -733,6 +787,16 @@ interface LibraryPort {
         playlistId: Long,
         orderedTrackKeys: List<String>,
     ): Boolean = false
+
+    /** 删除本人创建的在线歌单并同步云端；删除前会抓取名称与歌曲快照供短时撤销。 */
+    suspend fun deleteOnlinePlaylist(
+        playlistId: Long,
+        title: String,
+    ): OnlinePlaylistDeleteResultUi = OnlinePlaylistDeleteResultUi.DeleteFailed
+
+    /** 撤销删除：用原名称与歌曲顺序重新创建一张在线歌单（不保证恢复原云端 id）。 */
+    suspend fun restoreOnlinePlaylist(snapshot: OnlinePlaylistUndoSnapshotUi): OnlinePlaylistWithTracksResultUi =
+        OnlinePlaylistWithTracksResultUi.CreateFailed
     // endregion
 }
 

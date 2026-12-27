@@ -14,6 +14,7 @@ class ExpressiveRegistries {
     val librarySections = LibrarySectionRegistry()
     val playlistCreation = PlaylistCreationRegistry()
     val playlistActions = PlaylistActionRegistry()
+    val artistActions = ArtistActionRegistry()
     val playlistOpen = PlaylistOpenRegistry()
     val trackActions = TrackActionRegistry()
     val playerActions = PlayerActionRegistry()

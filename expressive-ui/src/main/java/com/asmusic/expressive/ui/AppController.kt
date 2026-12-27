@@ -17,6 +17,9 @@ import com.asmusic.expressive.ui.port.ImportStepUi
 import com.asmusic.expressive.ui.port.InteractiveImportFlowPort
 import com.asmusic.expressive.ui.port.LocalLibraryViewMode
 import com.asmusic.expressive.ui.port.LocalTagEditResultUi
+import com.asmusic.expressive.ui.port.OnlinePlaylistDeleteResultUi
+import com.asmusic.expressive.ui.port.OnlinePlaylistUndoSnapshotUi
+import com.asmusic.expressive.ui.port.OnlinePlaylistWithTracksResultUi
 import com.asmusic.expressive.ui.port.PlaybackProgress
 import com.asmusic.expressive.ui.port.PlayerUiState
 import com.asmusic.expressive.ui.port.PlaylistKindUi
@@ -24,6 +27,7 @@ import com.asmusic.expressive.ui.port.PlaylistUi
 import com.asmusic.expressive.ui.port.TrackUi
 import com.asmusic.expressive.ui.port.UiPreferences
 import com.asmusic.expressive.ui.port.defaultDownloadQualities
+import com.asmusic.expressive.ui.registry.ArtistActionTarget
 import com.asmusic.expressive.ui.registry.PlaylistCapabilityIds
 import com.asmusic.expressive.ui.registry.TrackActionContext
 import kotlinx.coroutines.CancellationException
@@ -103,6 +107,13 @@ data class DownloadDialogState(
     val tracks: List<TrackUi>,
     val options: List<DownloadQualityUi> = emptyList(),
     val loading: Boolean = true,
+)
+
+/** 底部瞬时提示附带的动作（如删除后的「撤销」）；随提示消失或页面切换一并清理。 */
+@Immutable
+data class MessageAction(
+    val label: String,
+    val onAction: () -> Unit,
 )
 
 /** 通用二次确认弹窗状态：破坏性或不可撤销操作先确认，确认后执行 [onConfirm]。 */
@@ -201,6 +212,7 @@ data class AppUiState(
     val localLibraryViewMode: LocalLibraryViewMode = LocalLibraryViewMode.Folders,
     val refreshToken: Int = 0,
     val message: String? = null,
+    val messageAction: MessageAction? = null,
     val downloadDialog: DownloadDialogState? = null,
     val confirmDialog: ConfirmDialogState? = null,
     val playlistCreation: PlaylistCreationDialogState? = null,
@@ -228,6 +240,7 @@ class AppController(
     private var importJob: Job? = null
     private var inputInspectionJob: Job? = null
     private var importSaveJob: Job? = null
+    private val artistPlaylistCollects = mutableSetOf<String>()
 
     init {
         scope.launch {
@@ -258,17 +271,17 @@ class AppController(
         // Switching the page behind an open player must not dismiss the player; it closes only
         // through the explicit collapse control, system back, or the top swipe-down gesture.
         _state.update {
-            it.copy(tab = tab, backStack = emptyList(), message = null)
+            it.copy(tab = tab, backStack = emptyList(), message = null, messageAction = null)
         }
     }
 
     fun push(route: AppRoute) {
-        _state.update { it.copy(backStack = it.backStack + route, message = null) }
+        _state.update { it.copy(backStack = it.backStack + route, message = null, messageAction = null) }
     }
 
     fun replaceTop(route: AppRoute) {
         _state.update { current ->
-            current.copy(backStack = current.backStack.dropLast(1) + route, message = null)
+            current.copy(backStack = current.backStack.dropLast(1) + route, message = null, messageAction = null)
         }
     }
 
@@ -286,15 +299,15 @@ class AppController(
                 }
             when {
                 existing >= 0 -> {
-                    current.copy(backStack = stack.take(existing + 1), message = null)
+                    current.copy(backStack = stack.take(existing + 1), message = null, messageAction = null)
                 }
 
                 stack.lastOrNull() is AppRoute.LocalFolder -> {
-                    current.copy(backStack = stack.dropLast(1) + AppRoute.LocalFolder(folderId), message = null)
+                    current.copy(backStack = stack.dropLast(1) + AppRoute.LocalFolder(folderId), message = null, messageAction = null)
                 }
 
                 else -> {
-                    current.copy(backStack = stack + AppRoute.LocalFolder(folderId), message = null)
+                    current.copy(backStack = stack + AppRoute.LocalFolder(folderId), message = null, messageAction = null)
                 }
             }
         }
@@ -305,16 +318,31 @@ class AppController(
         if (top is AppRoute.ImportProgress && !current.queueExpanded && !current.playerExpanded) {
             cancelImportJobs()
             _state.update { state ->
-                state.copy(backStack = state.backStack.dropLast(1), importProgress = null, message = null)
+                state.copy(backStack = state.backStack.dropLast(1), importProgress = null, message = null, messageAction = null)
             }
             return
         }
         _state.update { current ->
             when {
-                current.queueExpanded -> current.copy(queueExpanded = false)
-                current.playerExpanded -> current.copy(playerExpanded = false)
-                current.backStack.isNotEmpty() -> current.copy(backStack = current.backStack.dropLast(1), message = null)
-                else -> current
+                current.queueExpanded -> {
+                    current.copy(queueExpanded = false)
+                }
+
+                current.playerExpanded -> {
+                    current.copy(playerExpanded = false)
+                }
+
+                current.backStack.isNotEmpty() -> {
+                    current.copy(
+                        backStack = current.backStack.dropLast(1),
+                        message = null,
+                        messageAction = null,
+                    )
+                }
+
+                else -> {
+                    current
+                }
             }
         }
     }
@@ -651,6 +679,7 @@ class AppController(
                         inputText = suppliedInput,
                     ),
                 message = null,
+                messageAction = null,
             )
         }
         if (!waitingForInput) {
@@ -996,7 +1025,7 @@ class AppController(
         _state.update { state ->
             val top = state.backStack.lastOrNull()
             val stack = if (top is AppRoute.ImportProgress) state.backStack.dropLast(1) else state.backStack
-            state.copy(backStack = stack, importProgress = null, message = null)
+            state.copy(backStack = stack, importProgress = null, message = null, messageAction = null)
         }
     }
 
@@ -1209,6 +1238,90 @@ class AppController(
             }
             refresh()
             showMessage("已删除歌单《$title》")
+        }
+    }
+
+    /** 删除本人创建的在线歌单（同步网易云）；删除前抓取快照，成功后底部提示条可在短时间内撤销。 */
+    fun deleteOnlinePlaylist(
+        playlistId: Long,
+        title: String,
+    ) {
+        if (playlistId <= 0L) {
+            showMessage("删除歌单失败，请稍后重试")
+            return
+        }
+        scope.launch {
+            val result =
+                runCatching { ports.library.deleteOnlinePlaylist(playlistId, title) }
+                    .getOrElse { OnlinePlaylistDeleteResultUi.DeleteFailed }
+            when (result) {
+                OnlinePlaylistDeleteResultUi.NotLoggedIn -> {
+                    showMessage("请先登录网易云音乐账号后再删除歌单")
+                }
+
+                OnlinePlaylistDeleteResultUi.ReadFailed -> {
+                    showMessage("读取歌单歌曲失败，歌单未删除，请稍后重试")
+                }
+
+                OnlinePlaylistDeleteResultUi.DeleteFailed -> {
+                    showMessage("删除歌单失败，请检查网络或登录状态后重试")
+                }
+
+                is OnlinePlaylistDeleteResultUi.Deleted -> {
+                    _state.update { current ->
+                        val top = current.backStack.lastOrNull()
+                        val remaining =
+                            if (top is AppRoute.PlaylistDetail && top.playlist.id == playlistId) {
+                                current.backStack.dropLast(1)
+                            } else {
+                                current.backStack
+                            }
+                        current.copy(backStack = remaining)
+                    }
+                    refresh()
+                    val snapshot = result.snapshot
+                    val displayTitle = snapshot.name.ifBlank { title }
+                    showMessage(
+                        text = "已删除歌单《$displayTitle》",
+                        actionLabel = "撤销",
+                        onAction = { restoreDeletedOnlinePlaylist(snapshot) },
+                    )
+                }
+            }
+        }
+    }
+
+    private fun restoreDeletedOnlinePlaylist(snapshot: OnlinePlaylistUndoSnapshotUi) {
+        scope.launch {
+            val result =
+                runCatching { ports.library.restoreOnlinePlaylist(snapshot) }
+                    .getOrElse { OnlinePlaylistWithTracksResultUi.CreateFailed }
+            when (result) {
+                OnlinePlaylistWithTracksResultUi.NotLoggedIn -> {
+                    showMessage("请先登录网易云音乐账号后再撤销删除")
+                }
+
+                OnlinePlaylistWithTracksResultUi.NoTracks -> {
+                    showMessage("撤销删除失败：没有可恢复的网易云歌曲")
+                }
+
+                OnlinePlaylistWithTracksResultUi.CreateFailed -> {
+                    showMessage("撤销删除失败，请检查网络或登录状态后重试")
+                }
+
+                is OnlinePlaylistWithTracksResultUi.Created -> {
+                    refresh()
+                    val name = result.playlist.title
+                    val requested = result.requestedCount
+                    val added = result.addedCount
+                    when {
+                        requested == 0 -> showMessage("已恢复歌单《$name》")
+                        added == requested -> showMessage("已恢复歌单《$name》，共 $added 首歌曲")
+                        added == 0 -> showMessage("已恢复歌单《$name》，但歌曲恢复失败，请稍后重新添加")
+                        else -> showMessage("已恢复歌单《$name》，已恢复 $added/$requested 首歌曲")
+                    }
+                }
+            }
         }
     }
     // endregion
@@ -1515,6 +1628,61 @@ class AppController(
         }
     }
 
+    /**
+     * 收藏歌手歌单：以歌手名创建本人网易云歌单，把歌手页已加载的网易云歌曲（最多 50 首）批量收录。
+     * 同名请求进行中时直接忽略，避免连续点击在云端重复创建歌单。
+     */
+    fun collectArtistPlaylist(target: ArtistActionTarget) {
+        val name = target.artist.name.trim()
+        if (name.isEmpty()) {
+            showMessage("歌手名称无效，无法收藏歌单")
+            return
+        }
+        if (!artistPlaylistCollects.add(name)) return
+        scope.launch {
+            try {
+                val result =
+                    runCatching { ports.library.createOnlinePlaylistWithTracks(name, target.tracks) }
+                        .getOrElse { OnlinePlaylistWithTracksResultUi.CreateFailed }
+                when (result) {
+                    OnlinePlaylistWithTracksResultUi.NoTracks -> {
+                        showMessage("这位歌手暂无可收藏的网易云歌曲")
+                    }
+
+                    OnlinePlaylistWithTracksResultUi.NotLoggedIn -> {
+                        showMessage("请先登录网易云音乐账号后再收藏歌单")
+                    }
+
+                    OnlinePlaylistWithTracksResultUi.CreateFailed -> {
+                        showMessage("创建网易云歌单失败，请检查网络或稍后重试")
+                    }
+
+                    is OnlinePlaylistWithTracksResultUi.Created -> {
+                        refresh()
+                        val title = result.playlist.title.ifBlank { name }
+                        val message =
+                            when {
+                                result.requestedCount > 0 && result.addedCount >= result.requestedCount -> {
+                                    "已收藏歌单《$title》，收录 ${result.addedCount} 首歌曲"
+                                }
+
+                                result.addedCount > 0 -> {
+                                    "已收藏歌单《$title》，收录 ${result.addedCount}/${result.requestedCount} 首歌曲，其余歌曲添加失败，可稍后重试"
+                                }
+
+                                else -> {
+                                    "已创建歌单《$title》，但歌曲添加失败，请检查网络后重试"
+                                }
+                            }
+                        showMessage(message)
+                    }
+                }
+            } finally {
+                artistPlaylistCollects.remove(name)
+            }
+        }
+    }
+
     /** 收藏 / 取消收藏网易云歌单，真实同步网易云并刷新音乐库歌单。 */
     fun setPlaylistSubscribed(
         playlistId: Long,
@@ -1592,12 +1760,22 @@ class AppController(
         _state.update { it.copy(refreshToken = it.refreshToken + 1) }
     }
 
-    fun showMessage(text: String) {
+    fun showMessage(
+        text: String,
+        actionLabel: String? = null,
+        onAction: (() -> Unit)? = null,
+    ) {
         messageJob?.cancel()
-        _state.update { it.copy(message = text) }
+        val action =
+            if (actionLabel != null && onAction != null) {
+                MessageAction(label = actionLabel, onAction = onAction)
+            } else {
+                null
+            }
+        _state.update { it.copy(message = text, messageAction = action) }
     }
 
     fun consumeMessage() {
-        _state.update { it.copy(message = null) }
+        _state.update { it.copy(message = null, messageAction = null) }
     }
 }
