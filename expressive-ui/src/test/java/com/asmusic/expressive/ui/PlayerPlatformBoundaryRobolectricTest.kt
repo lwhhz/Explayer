@@ -138,7 +138,9 @@ class PlayerPlatformBoundaryRobolectricTest {
         assertTrue(rule.onAllNodesWithContentDescription("查看评论").fetchSemanticsNodes().isEmpty())
         rule.onNodeWithContentDescription("查看完整歌词").assertIsDisplayed()
         rule.onNodeWithContentDescription("下载歌曲").assertIsDisplayed()
-        rule.onNodeWithContentDescription("分享歌词海报").assertIsDisplayed()
+        assertTrue(
+            rule.onAllNodesWithContentDescription("分享歌词海报").fetchSemanticsNodes().isEmpty(),
+        )
     }
 
     @Test

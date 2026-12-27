@@ -17,7 +17,6 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.ui.unit.dp
 import com.asmusic.expressive.ui.port.ImportFlowArguments
@@ -204,7 +203,7 @@ private fun ExpressiveRegistries.registerDefaultTrackActions(controller: AppCont
     }
 }
 
-/** 播放页工具栏默认动作：评论（按歌曲评论区能力显隐）、歌词、下载、分享歌词海报。 */
+/** 播放页工具栏默认动作：评论（按歌曲评论区能力显隐）、歌词、下载。 */
 private fun ExpressiveRegistries.registerDefaultPlayerActions(controller: AppController) {
     playerActions.register { context ->
         val track = context.track
@@ -247,23 +246,6 @@ private fun ExpressiveRegistries.registerDefaultPlayerActions(controller: AppCon
                         }
                     },
                     contentDescription = "下载歌曲",
-                ),
-            )
-            add(
-                PlayerActionSpec(
-                    id = "share-lyrics-poster",
-                    icon = Icons.Rounded.Share,
-                    label = "分享歌词海报",
-                    priority = 10,
-                    onClick = {
-                        controller.ports.lyrics.sharePoster(
-                            track,
-                            context.currentLyricText(),
-                            context.currentLyricTranslation(),
-                        )
-                        controller.showMessage("正在准备歌词分享图")
-                    },
-                    contentDescription = "分享歌词海报",
                 ),
             )
         }

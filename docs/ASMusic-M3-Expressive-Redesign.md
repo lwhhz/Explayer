@@ -57,8 +57,8 @@ androidApp/src/expressive/java/com/kyant/backdrop/catalog/expressive/
 - **我的**：账号卡、累计/今日/连续指标、本周目标进度、账号与登录、收听统计、诊断与修复、设置、版本信息。
 - **搜索**：输入框带提交与清空按钮、历史 FlowRow 芯片可单删/清空、歌曲/歌手横滑/专辑双列结果、平台告警。
 - **详情**：歌单、专辑、歌手、本地歌单、喜欢详情共用封面 Hero + 播放全部/随机/下载 + 曲目列表；歌手页额外展示专辑网格。
-- **全屏播放器**：封面呼吸（仅播放且非减少动态）、封面取色顶部渐变、喜欢、可拖进度条/无障碍自定义动作、模式/上下一首/84dp 播放键/队列、`HorizontalFloatingToolbar`（喜欢/歌词/下载/分享海报）。
-- **歌词与队列**：全屏逐行歌词（高亮、字号、翻译、点击行跳转、底部进度与控制；歌词源带逐字时间轴时，当前行随播放进度逐字点亮，可在设置中关闭“逐字高亮”）；紧凑窗口的队列是 `ModalBottomSheet`，展开窗口的队列直接替换右侧播放面板作为二级页（返回箭头/系统返回回到播放面板）；两者都支持拖拽柄上下重排（拖到列表可视区域上下边缘时自动滚动并继续换位）、上/下移无障碍按钮、点击切歌、切换播放模式。原生歌词顶部“沉浸”按钮进入 AMLL 沉浸歌词，分享歌词海报走旧桥生成并调起系统分享。
+- **全屏播放器**：封面呼吸（仅播放且非减少动态）、封面取色顶部渐变、喜欢、可拖进度条/无障碍自定义动作、模式/上下一首/84dp 播放键/队列、`HorizontalFloatingToolbar`（喜欢/歌词/下载）。
+- **歌词与队列**：全屏逐行歌词（高亮、字号、翻译、点击行跳转、底部进度与控制；歌词源带逐字时间轴时，当前行随播放进度逐字点亮，可在设置中关闭“逐字高亮”）；紧凑窗口的队列是 `ModalBottomSheet`，展开窗口的队列直接替换右侧播放面板作为二级页（返回箭头/系统返回回到播放面板）；两者都支持拖拽柄上下重排（拖到列表可视区域上下边缘时自动滚动并继续换位）、上/下移无障碍按钮、点击切歌、切换播放模式。原生歌词顶部“沉浸”按钮进入 AMLL 沉浸歌词。
 - **AMLL 沉浸歌词**：`:expressive-ui` 内自包含 `AmllImmersiveLyrics`，复用主工程离线 `assets/amll` 页面但只通过独立端口与本地 `WebViewAssetLoader` 取封面/接收进度回调；不做任何 `com.kyant.*` 引用。原生歌词是默认路径，AMLL 只在显式进入时挂载，隐藏系统栏并在退出时恢复；离开即停止加载并销毁唯一 WebView；打开时会等待歌词替换完成后重新推送 `amllSetTime`/`amllSetPlaying`，暂停进入也定位到当前行；封面按 1024px 上限解码并以 JPEG 92 缓存为同源资源，供流体采样与静态模糊背景共用；减少动态时使用静态封面背景。行数据带逐字时间轴时向 AMLL 传入 `w` 字词区间。
 - **设置 / 账号 / 统计 / 自检**：主题与动态取色、动效模式、音质、歌词字号/翻译/逐字高亮、周目标、缓存统计与确认清理、自检与修复、三平台二维码登录（2 秒轮询）、24 小时柱状图与 Top 榜。
 
@@ -113,7 +113,7 @@ androidApp/src/expressive/java/com/kyant/backdrop/catalog/expressive/
 - 冷启动首页、未登录引导卡、新碟真实网络数据、封面加载与占位渐变；
 - 发现分页（新碟/榜单）与榜单详情 100 首真实数据、详情页标题与列表；
 - 点歌播放、队列自动切歌、迷你播放器、全屏播放器、暂停/继续、上一首/下一首；
-- 全屏歌词真实时间轴高亮、歌词页内队列弹层、迷你播放器的立即切歌、分享歌词海报调起系统分享；
+- 全屏歌词真实时间轴高亮、歌词页内队列弹层、迷你播放器的立即切歌；
 - 音乐库各分段、本地权限引导、未登录空态；
 - 我的概览（真实收听统计 2 次/3 分钟/1 天、目标 3/700）、设置、浅色主题切换、动态取色、缓存统计与确认框、自检与修复（18 项正常 / 5 项提醒 / 0 项异常）、统计 24 小时柱状图；
 - 账号页网易云二维码创建与轮询；
@@ -341,7 +341,7 @@ classic 已废弃，不再作为性能或体验对照基线。
 ### 10.3 下载与本地歌曲的在线封面/歌词适配
 - 下载元数据：下载完成（含已存在跳过）时把原平台、`sourceId`、歌名、歌手、专辑、时长、在线封面等写入 `shared_music_downloads_meta_v1`；扫描下载时恢复为原平台歌曲（而非 `Local`），因此封面直接加载在线地址、歌词/评论按原平台与真实 id 获取，而播放仍通过下载索引读取本地文件；旧版仅存 key→URI 的下载仍可从 key 解析平台与 `sourceId`，无封面时走在线匹配。真机实测发现旧下载仅靠文件名匹配会因“歌名 - 歌手”文件名格式失败，因此下载列表会对缺封面/未知歌手的旧下载调用 `songDetail(id)` 补全在线信息，并通过 `MusicBridge.rememberDownloadedMeta` 回写元数据持久化，后续扫描直接命中。
 - 本地歌曲匹配：新增 `LocalTrackMatcher`，按歌名 + 歌手 + 时长在网易云搜索结果中打分（Dice 字符相似度、歌手匹配、时长容差；相差超过 20 秒视为不同版本）选出最可信匹配；结果内存 + `SharedPreferences` 持久化缓存、同曲并发去重、失败做 10 分钟负缓存、并发搜索上限 2。
-- 在线封面：本地歌曲与缺少封面元数据的旧下载通过 `LocalOnlineCover` 伪 URL 交给 `ArtworkPort`，匹配成功后懒加载真实封面并派生色板；本地歌单封面使用首曲封面提示；歌词分享海报对本地歌曲先匹配封面再出图。
+- 在线封面：本地歌曲与缺少封面元数据的旧下载通过 `LocalOnlineCover` 伪 URL 交给 `ArtworkPort`，匹配成功后懒加载真实封面并派生色板；本地歌单封面使用首曲封面提示。
 - 在线歌词：`LyricsPort.lyrics` 对 `Local` 歌曲先匹配在线曲目，再沿用原歌词链路；匹配不到时提示“未匹配到在线歌词”。
 - 下载目录扫描不再把已下载歌曲写入本地 id 索引（`songsById` 仅收录真正的 `Local` 曲目），避免远程歌曲真实 id 被误判为本地歌曲而拦截在线歌词。
 
@@ -1065,7 +1065,7 @@ classic 已废弃，不再作为性能或体验对照基线。
 - **搜索缓存升版**：`SearchAggregator.CACHE_KEY_PREFIX` 由 `search12:` 升至 `search13:`，强制旧缓存重取完整 `platformExtra` / `albumSourceId` / `artistSourceId` 与来源字段；`SearchAggregatorTest` 更新断言并验证缓存 JSON round-trip 保留平台字段。
 - **数据驱动来源 badge**：`ExpressiveComposition.registerDefaultBadges()` 新增 `platform-source` 贡献：读取 `BadgeSubject.sourceLabels` 去重，按 ` · ` 合并为一个 `BadgeTone.Source` 胶囊（priority 8）；歌曲上下文（`attributes["subjectKind"] == "track"`）读屏文案为 `非网易云歌曲，来源：…`，其他上下文为 `来源：…`。`PlaylistUi.toBadgeSubject()` 传入 `platformLabel/sourceLabels`；搜索专辑网格与歌手页专辑网格的 `PlaylistCard` 接 registry badges；`AlbumDetailScreen` 计算并传入 `DetailBody`，沿用 `DetailHero` 槽位渲染；`PlayerStage` 在专辑 / 歌手 chips 下方用 `ExpressiveBadgeRow` 显示当前变体 `track.sourceLabel`（网易云 / 本地为空不显示），舞台由固定 `height(shapeSize)` 改为 `heightIn(min = shapeSize)`，内容增高不裁切；歌曲列表行 `TrackRow` 维持仅封面圆点、无文字来源 tag。
 - **播放页字符串 ID 跳转**：`PlayerScreen` 专辑 / 歌手路由优先使用 `track.albumSourceId` / `track.artistSourceId`（QQ albummid / singer.mid、酷狗 AlbumID / SingerId），为空才回退 `albumId` / `artistId` 数字 ID；仍为空时控件保持不可点击；路由 `stableKey` 使用字符串 ID，专辑 `PlaylistUi` 携带当前来源标签；经由 `DestinationRegistry` 打开对应平台专辑 / 歌手页。
-- **播放页动作注册表**：新增 `expressive-ui/.../registry/PlayerActionRegistry.kt`（`PlayerActionContext`、`PlayerActionSpec(id, icon, label, priority, isVisible, onClick, contentDescription?, iconOffsetY, tintAlpha)`、`PlayerActionProvider`、`PlayerActionRegistry`：按 id 去重保留更高 priority，`visibleActionsFor` 过滤隐藏项并按 priority 降序 / id 升序排列）；`ExpressiveRegistries` 增加 `playerActions`，`ExpressiveComposition.registerDefaultPlayerActions(controller)` 注册评论（40，`isVisible = track.supportsComments`）、歌词（30）、下载（20）、分享歌词海报（10）；`PlayerBottomDock` 改为接收 `actions` 列表并按数量等权渲染，不再写死四个按钮或假定固定高度；`CommentsSheet` 增加 `track.supportsComments` 渲染与打开双重守卫。
+- **播放页动作注册表**：新增 `expressive-ui/.../registry/PlayerActionRegistry.kt`（`PlayerActionContext`、`PlayerActionSpec(id, icon, label, priority, isVisible, onClick, contentDescription?, iconOffsetY, tintAlpha)`、`PlayerActionProvider`、`PlayerActionRegistry`：按 id 去重保留更高 priority，`visibleActionsFor` 过滤隐藏项并按 priority 降序 / id 升序排列）；`ExpressiveRegistries` 增加 `playerActions`，`ExpressiveComposition.registerDefaultPlayerActions(controller)` 注册评论（40，`isVisible = track.supportsComments`）、歌词（30）、下载（20）；`PlayerBottomDock` 改为接收 `actions` 列表并按数量等权渲染，不再写死四个按钮或假定固定高度；`CommentsSheet` 增加 `track.supportsComments` 渲染与打开双重守卫。
 - **评论区数据边界**：`PlatformDetailRepository.commentsFor()` 委托顶层纯函数 `loadCommentsFor(song, neteaseComments)`，仅网易云触发回调（`sourceId` 数字优先，否则 `id`）；QQ / 酷狗 / 本地直接返回空且不调用 `ensureNodeReady`、不发起网络请求。`PlatformExtras` 删除 `kugouComments` 及 `CommentItem` 依赖，`fetchKugouComments` 构造参数移除；源码中仅保留网易云 `NeteaseApi` 的 `/comment/music`。
 
 ### 39.3 自动化验证
@@ -1477,3 +1477,14 @@ classic 已废弃，不再作为性能或体验对照基线。
 - 沉浸式歌词增强：`AmllImmersiveLyrics.kt` 将无逐字（或单 word timing）歌词按 Unicode 码点拆分为合成逐字，按空白 0.18、标点 0.32、汉字 1.0、字母数字 0.62、其他 0.45 的权重在该行时间跨度内分配 `t/d`，使 AMLL 默认以逐字高亮动画模拟逐字效果；跨度取下一行起点与自然时长 `max(字数×240ms, 1400ms)` 的较小值且不少于字数毫秒，避免长间奏拖慢显示；真实逐字时间轴原样保留。系统栏仅在沉浸页隐藏 `statusBars()`，保留导航栏与系统手势线，退出时只恢复状态栏。
 - 补充测试与验证：新增 `AmllLyricsPayloadTest` 4 项（无逐字合成时间轴与总时长、长间奏封顶、真实 word timing 保留、单 word 回退合成）。全量门禁通过：ktlint、`verifyExpressiveBoundary`、`:expressive-ui:testDebugUnitTest`（42 套件 / 252 项，0 失败）、`:androidApp:testDebugUnitTest`（89 套件 / 498 项，0 失败）、`:androidApp:assembleRelease`（R8 + `lintVitalRelease` 0 errors / 0 warnings）；`aapt2` 确认 `package=com.explayer.app`、`versionCode=110`、`versionName=1.4.10`、`application-label=Explayer`、`native-code=arm64-v8a`；`zipalign -c 4` 与 v2 / v3 签名通过，证书沿用 `33485bc4280e2e76b67202626d2e480ee1d919ca6f2f83cd8684b05a26f356bd`。
 - 发布：提交并推送 `origin main` 与 tag `v1.4.10`，创建 Latest 正式 GitHub Release：https://github.com/lwhhz/Explayer/releases/tag/v1.4.10 ，上传 `dist/Explayer-1.4.10-arm64.apk` 25,115,808 B、SHA-256 `6b0402cbd2a0bca70938307d41170bc331cd101b378ff7334756b973bac35613`，`dist/Explayer-1.4.10-source.zip` 35,920,427 B、SHA-256 `f9cbfb422581c9d4b5113c6cda7fd7dc342febdbd76c066558ebc694a91b527e`，以及 `dist/SHA256SUMS.txt`。
+
+## 85. Explayer 1.4.11 正式版发布（彻底移除分享功能）
+
+- 版本与范围：在 1.4.10（110）基础上将 `versionCode` 升至 111、`versionName` 升至 `1.4.11` 正式版，`README.md` 同步；保留评论区右上角叉号关闭的底部弹层退出动画修复（先 `sheetState.hide()` 再 `onDismiss()`，不再瞬间消失），不改变评论区其他交互。
+- 分享功能移除：
+  - 播放页工具栏默认动作改为仅评论（按评论区能力显隐）、歌词、下载；移除「分享卡片」与旧版「分享歌词海报」动作、图标导入与点击逻辑，`PlayerActionContext` 移除 `currentLyricText` / `currentLyricTranslation` 与 `PlayerScreen.currentLyricLine`。
+  - 删除分享卡片工作台全部文件：`ShareCardRegistry.kt`、`ShareCardEditing.kt`、`ShareCardDefaults.kt`、`ShareCardCanvas.kt`、`ShareCardEditorOverlay.kt`、`ShareCardWorkbenchPanels.kt`、`ShareCardWorkbenchScreen.kt`、`ShareCardSharer.kt` 及对应 `ShareCardLayersTest` / `ShareCardRegistryExtensionTest`；清理 `ExpressiveRegistries.shareCards`、`AppController` 的 `ShareCardWorkbench` 路由、`MusicPorts` / `FakeMusicPorts` 的 `ShareCard*` 模型与 `shareCards` 端口、`LegacyMusicAdapter` 的分享宿主实现。
+  - 删除旧歌词海报分享链路：`LyricPoster.kt`、`LyricPosterSharer.kt`、`PosterShareLauncher.kt`、`PosterConfig.kt`；移除 `MusicBridge.shareLyricPoster` / `setPosterConfig`、`MusicBridgeImpl` 的海报渲染/落盘/分享实现、`AppConfig` 的 `poster*` 持久化配置与 `StateRestorer` 恢复逻辑、`LyricsPort.sharePoster` 及假端口/宿主适配实现。
+  - 清理通用残留：移除 `PlatformBridge.share` 与 `AndroidBridge.share`、`file_paths.xml` 的 `share/` 缓存路径、`ktlint-baseline.xml` / `lint-baseline.xml` 中已删除海报文件条目，并更新设计文档中播放页工具栏与旧海报说明。
+- 测试与验证：全量门禁通过（`ktlintCheck` 两模块、`verifyExpressiveBoundary`、`:expressive-ui:testDebugUnitTest` 42 套件 / 252 项、`:androidApp:testDebugUnitTest` 89 套件 / 498 项，0 失败）；清理 `:expressive-ui` 与 `:androidApp` 构建产物后 `:androidApp:assembleRelease`（R8 + `lintVitalRelease` 0 errors / 0 warnings）通过；`aapt2` 确认 `package=com.explayer.app`、`versionCode=111`、`versionName=1.4.11`、`application-label=Explayer`、`native-code=arm64-v8a`；`zipalign -c 4` 与 v2 / v3 签名验证通过，证书沿用 `33485bc4280e2e76b67202626d2e480ee1d919ca6f2f83cd8684b05a26f356bd`；APK 大小 25,109,072 B、SHA-256 `a5d59b445cda93dff91c2ba33ae50cee6a4030b12b3491866a76ddb1a43a3a7d`，其 `classes.dex` 与 `resources.arsc` 未检出 `ShareCard`、`sharePoster`、`分享卡片`、`分享歌词海报` 等分享功能字符串。
+- 产物与发布：`dist/Explayer-1.4.11-arm64.apk` 25,109,072 B；提交并推送 `origin main` 与 tag `v1.4.11`，创建 Latest 正式 GitHub Release 并上传 APK、源码快照与 `SHA256SUMS.txt`。

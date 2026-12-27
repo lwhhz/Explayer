@@ -10,9 +10,7 @@ import android.os.Build
 import android.provider.Settings
 import android.util.Log
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.core.content.FileProvider
 import androidx.media3.common.MediaItem
 import com.kyant.backdrop.catalog.appstore.music.AmllFontFamilyPolicy
 import com.kyant.backdrop.catalog.appstore.music.ArtistInfo
@@ -50,7 +48,6 @@ import com.kyant.backdrop.catalog.appstore.music.PlaybackQualitySwitchGate
 import com.kyant.backdrop.catalog.appstore.music.PlaybackQueueController
 import com.kyant.backdrop.catalog.appstore.music.Playlist
 import com.kyant.backdrop.catalog.appstore.music.PlaylistKind
-import com.kyant.backdrop.catalog.appstore.music.PosterConfig
 import com.kyant.backdrop.catalog.appstore.music.QrLoginStatus
 import com.kyant.backdrop.catalog.appstore.music.QrStatus
 import com.kyant.backdrop.catalog.appstore.music.RemoteLimits
@@ -983,44 +980,6 @@ class MusicBridgeImpl(
     ): ImageBitmap? = imageRepository.image(url, maxEdge)
 
     override suspend fun coverPalette(url: String): List<Int>? = imageRepository.coverPalette(url)
-
-    private val posterShareLauncher: PosterShareLauncher by lazy {
-        PosterShareLauncher(
-            scope = scope,
-            loadImage = { url -> image(url)?.asAndroidBitmap() },
-            avatarUrl = { st.avatarUrl },
-            nickname = { st.nickname },
-            posterConfig = { st.posterConfig },
-            render = { song, line, translation, cover, avatar, nickname, config ->
-                LyricPoster.render(
-                    songName = song.name,
-                    artist = song.artist,
-                    album = song.album,
-                    line = line,
-                    translation = translation,
-                    cover = cover,
-                    avatar = avatar,
-                    nickname = nickname,
-                    posterConfig = config,
-                )
-            },
-            share = { poster -> posterSharer.sharePosterBitmap(poster) },
-            toast = { message -> showToast(message) },
-        )
-    }
-
-    override fun shareLyricPoster(
-        song: Song,
-        line: String?,
-        translation: String?,
-    ) {
-        posterShareLauncher.shareLyricPoster(song, line, translation)
-    }
-
-    /** 海报落盘与系统分享 Intent 的构造都在 LyricPosterSharer 里。 */
-    private val posterSharer by lazy {
-        LyricPosterSharer(appContext) { intent -> appContext.startActivity(intent) }
-    }
 
     // 缓存优先 / 后台静默刷新 / 失败回落旧缓存都在 CacheFirstLoader 里。
     private val cacheFirst by lazy {
@@ -2217,20 +2176,6 @@ class MusicBridgeImpl(
     override fun setKeepAmllWarm(value: Boolean) {
         config.keepAmllWarm = value
         st.keepAmllWarm = value
-    }
-
-    override fun setPosterConfig(value: PosterConfig) {
-        st.posterConfig = value
-        config.posterBg = value.bg.ordinal
-        config.posterBlur = value.blurLevel
-        config.posterRatio = value.ratio.ordinal
-        config.posterLines = value.lyricLines
-        config.posterFont = value.fontScale
-        config.posterTrans = value.showTranslation
-        config.posterInfo = value.showInfoCard
-        config.posterAvatar = value.showAvatar
-        config.posterAlbum = value.showAlbum
-        config.posterWatermark = value.watermark
     }
 
     override fun setAmllStaticBg(value: Boolean) {

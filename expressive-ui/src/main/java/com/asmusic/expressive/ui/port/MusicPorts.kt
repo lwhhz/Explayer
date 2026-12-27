@@ -740,12 +740,6 @@ interface LyricsPort {
     suspend fun lyrics(track: TrackUi): LyricsUi
 
     suspend fun comments(track: TrackUi): List<CommentUi>
-
-    fun sharePoster(
-        track: TrackUi,
-        line: String?,
-        translation: String?,
-    )
 }
 
 interface CommentsPort {

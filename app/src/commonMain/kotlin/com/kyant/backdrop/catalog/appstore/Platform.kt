@@ -5,8 +5,6 @@ package com.kyant.backdrop.catalog.appstore
  * This keeps commonMain free of Android APIs and avoids expect/actual plumbing.
  */
 interface PlatformBridge {
-    fun share(text: String)
-
     /** Copy plain text to the system clipboard (diagnostics export). */
     fun copy(text: String) {}
 
@@ -18,8 +16,6 @@ interface PlatformBridge {
 object Platform {
     var bridge: PlatformBridge =
         object : PlatformBridge {
-            override fun share(text: String) {}
-
             override fun loadInstalled(): Set<String> = emptySet()
 
             override fun saveInstalled(ids: Set<String>) {}

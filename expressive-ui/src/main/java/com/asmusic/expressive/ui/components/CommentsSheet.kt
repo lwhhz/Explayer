@@ -123,6 +123,7 @@ fun CommentsSheet(
     var input by rememberSaveable(track.key) { mutableStateOf("") }
     var sending by remember(track.key) { mutableStateOf(false) }
     var pendingDelete by remember(track.key) { mutableStateOf<CommentUi?>(null) }
+    var closing by remember { mutableStateOf(false) }
 
     fun updateComment(updated: CommentUi) {
         hotComments = hotComments.map { if (it.id == updated.id) updated else it }
@@ -148,6 +149,19 @@ fun CommentsSheet(
         composerReply = null
         replies = emptyList()
         repliesError = null
+    }
+
+    // 叉号关闭也要先走 ModalBottomSheet 的退出动画；直接卸载父层会让面板瞬间消失。
+    fun dismissWithMotion() {
+        if (closing) return
+        closing = true
+        scope.launch {
+            try {
+                sheetState.hide()
+            } finally {
+                onDismiss()
+            }
+        }
     }
 
     LaunchedEffect(track.key, refreshKey) {
@@ -380,7 +394,7 @@ fun CommentsSheet(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                IconButton(onClick = onDismiss) {
+                IconButton(onClick = { dismissWithMotion() }) {
                     Icon(Icons.Rounded.Close, contentDescription = "关闭评论")
                 }
             }

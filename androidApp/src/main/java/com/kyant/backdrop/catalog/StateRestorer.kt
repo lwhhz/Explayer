@@ -4,9 +4,6 @@ import com.kyant.backdrop.catalog.appstore.music.AvatarSource
 import com.kyant.backdrop.catalog.appstore.music.DetailTopStyle
 import com.kyant.backdrop.catalog.appstore.music.MusicState
 import com.kyant.backdrop.catalog.appstore.music.PlayMode
-import com.kyant.backdrop.catalog.appstore.music.PosterBg
-import com.kyant.backdrop.catalog.appstore.music.PosterConfig
-import com.kyant.backdrop.catalog.appstore.music.PosterRatio
 import com.kyant.backdrop.catalog.appstore.music.TodayCardsPolicy
 
 /**
@@ -14,7 +11,6 @@ import com.kyant.backdrop.catalog.appstore.music.TodayCardsPolicy
  *
  * 从 [MusicBridgeImpl.initState] 里那一整段 `st.xxx = config.xxx` 抽出，只负责「配置 → 状态」映射：
  * - 详情页顶栏样式 / 播放模式这类枚举字符串，解析失败回落到默认值（Solid / LoopAll）；
- * - 海报配置里的背景 / 比例枚举越界回落到默认值，模糊等级夹在 1..3，歌词行数夹在 1..4；
  * - 今日卡片类型交给 [TodayCardsPolicy.normalize] 归一化；
  * - 后台常驻是否放行由调用方注入（BatteryAssist 依赖 Context，单测可替换）。
  */
@@ -47,19 +43,6 @@ internal class StateRestorer(
         state.amllResumeDelay = config.amllResumeDelay
         state.amllStaticBg = config.amllStaticBg
         state.reduceMotion = config.reduceMotion
-        state.posterConfig =
-            posterConfig(
-                bg = config.posterBg,
-                blur = config.posterBlur,
-                ratio = config.posterRatio,
-                lines = config.posterLines,
-                fontScale = config.posterFont,
-                trans = config.posterTrans,
-                info = config.posterInfo,
-                avatar = config.posterAvatar,
-                album = config.posterAlbum,
-                watermark = config.posterWatermark,
-            )
         state.kugouKrcEnabled = config.kugouKrcEnabled
         state.lyricSynthWords = config.lyricSynthWords
         state.lyricKeepSung = config.lyricKeepSung
@@ -87,30 +70,5 @@ internal class StateRestorer(
         fun detailTopStyle(value: String): DetailTopStyle = runCatching { DetailTopStyle.valueOf(value) }.getOrDefault(DetailTopStyle.Solid)
 
         fun playMode(value: String): PlayMode = runCatching { PlayMode.valueOf(value) }.getOrDefault(PlayMode.LoopAll)
-
-        fun posterConfig(
-            bg: Int,
-            blur: Int,
-            ratio: Int,
-            lines: Int,
-            fontScale: Float,
-            trans: Boolean,
-            info: Boolean,
-            avatar: Boolean,
-            album: Boolean,
-            watermark: String,
-        ): PosterConfig =
-            PosterConfig(
-                bg = PosterBg.entries.getOrElse(bg) { PosterBg.Blur },
-                blurLevel = blur.coerceIn(1, 3),
-                ratio = PosterRatio.entries.getOrElse(ratio) { PosterRatio.Story9x16 },
-                lyricLines = lines.coerceIn(1, 4),
-                fontScale = fontScale,
-                showTranslation = trans,
-                showInfoCard = info,
-                showAvatar = avatar,
-                showAlbum = album,
-                watermark = watermark,
-            )
     }
 }

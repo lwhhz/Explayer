@@ -9,7 +9,7 @@ import kotlin.math.min
 /**
  * Real cover-art color sampling. The bitmap is downscaled, pixels are quantized
  * into RGB buckets, and the most frequent / most saturated buckets become the
- * palette. Used by the lyric-poster aurora background and by the lyric cards.
+ * palette. Used by the lyric cards.
  */
 object CoverPalette {
     /**

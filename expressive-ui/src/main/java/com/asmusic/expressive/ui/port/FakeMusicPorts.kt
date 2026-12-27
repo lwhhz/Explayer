@@ -765,12 +765,6 @@ fun fakePorts(seed: FakeMusicState = FakeMusicState()): MusicPorts {
                     CommentUi(1, "示例听众", content = "这一页的版式和状态用于预览。", liked = 12, time = "刚刚", timeMs = 1_700_000_000_000),
                     CommentUi(2, "另一位听众", content = "实际内容来自现有音乐服务。", liked = 3, time = "今天", timeMs = 1_700_000_100_000),
                 )
-
-            override fun sharePoster(
-                track: TrackUi,
-                line: String?,
-                translation: String?,
-            ) = Unit
         }
 
     var fakeCommentId = 100L

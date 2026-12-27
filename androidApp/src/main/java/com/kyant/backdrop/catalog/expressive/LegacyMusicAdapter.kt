@@ -1849,35 +1849,6 @@ class LegacyMusicAdapter(
                     }
                 return comments.map { it.toUi() }
             }
-
-            override fun sharePoster(
-                track: TrackUi,
-                line: String?,
-                translation: String?,
-            ) {
-                val song = songOf(track) ?: return
-                if (!song.coverUrl.isNullOrBlank()) {
-                    bridge.shareLyricPoster(song, line, translation)
-                    return
-                }
-                val hint = track.coverUrl?.let(LocalOnlineCover::parse)
-                if (song.platform == MusicPlatform.Local || hint != null) {
-                    scope.launch {
-                        val match =
-                            safe(null) {
-                                if (hint != null) {
-                                    localMatcher.match(hint.first, hint.second, hint.third)
-                                } else {
-                                    localMatcher.match(song.name, song.artist, song.durationMs)
-                                }
-                            }
-                        val posterSong = match?.coverUrl?.takeIf { it.isNotBlank() }?.let { song.copy(coverUrl = it) } ?: song
-                        bridge.shareLyricPoster(posterSong, line, translation)
-                    }
-                } else {
-                    bridge.shareLyricPoster(song, line, translation)
-                }
-            }
         }
 
     private fun CommentItem.toUi(): CommentUi =

@@ -489,12 +489,6 @@ private fun PlayerScreenContent(
                 downloaded = player.downloadedKeys.contains(track.key) || track.downloaded,
                 hasLyrics = lyricsValue?.lines?.isNotEmpty() == true,
                 lyricsMessage = lyricsValue?.message,
-                currentLyricText = {
-                    currentLyricLine(lyricsLoad, state.progress.positionMs.coerceAtLeast(0L))?.text
-                },
-                currentLyricTranslation = {
-                    currentLyricLine(lyricsLoad, state.progress.positionMs.coerceAtLeast(0L))?.translation
-                },
                 onOpenComments = openComments,
                 onOpenLyrics = openLyrics,
             ),
@@ -1212,14 +1206,6 @@ private fun QueueContent(
             }
         }
     }
-}
-
-internal fun currentLyricLine(
-    load: LoadState<LyricsUi>,
-    positionMs: Long,
-): LyricLineUi? {
-    val lines = (load as? LoadState.Success)?.value?.lines ?: return null
-    return lines.lastOrNull { it.timeMs <= positionMs } ?: lines.firstOrNull()
 }
 
 @Composable

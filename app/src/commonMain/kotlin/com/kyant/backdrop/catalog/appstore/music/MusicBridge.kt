@@ -273,7 +273,6 @@ class MusicState {
     /** Absolute path of an imported font file; empty = system family. */
     var amllFontFile by mutableStateOf("")
     var amllMaskProfanity by mutableStateOf(true)
-    var posterConfig by mutableStateOf(PosterConfig())
     var amllStaticBg by mutableStateOf(false)
 
     /** 「减少动态效果」应用内开关：沉浸式歌词固定静态背景、关闭卡片流光。 */
@@ -580,16 +579,9 @@ interface MusicBridge {
 
     /**
      * Representative cover colors (ARGB ints), dominant first — drives the lyric-card
-     * gradients and the share-poster aurora. Null when the cover cannot be loaded.
+     * gradients. Null when the cover cannot be loaded.
      */
     suspend fun coverPalette(url: String): List<Int>? = null
-
-    /** Share a lyric-poster PNG (aurora background sampled from the cover). */
-    fun shareLyricPoster(
-        song: Song,
-        line: String?,
-        translation: String?,
-    ) {}
 
     // ---- QR login ----
     suspend fun qrKey(): String? = null
@@ -996,10 +988,6 @@ interface MusicBridge {
 
     fun setAmllMaskProfanity(value: Boolean) {
         state.amllMaskProfanity = value
-    }
-
-    fun setPosterConfig(value: PosterConfig) {
-        state.posterConfig = value
     }
 
     fun setAmllStaticBg(value: Boolean) {

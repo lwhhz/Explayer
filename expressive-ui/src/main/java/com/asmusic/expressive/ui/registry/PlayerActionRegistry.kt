@@ -14,8 +14,6 @@ class PlayerActionContext(
     val downloaded: Boolean = track.downloaded,
     val hasLyrics: Boolean = false,
     val lyricsMessage: String? = null,
-    val currentLyricText: () -> String? = { null },
-    val currentLyricTranslation: () -> String? = { null },
     val onOpenComments: () -> Unit = {},
     val onOpenLyrics: () -> Unit = {},
 )
