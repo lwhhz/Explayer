@@ -42,6 +42,7 @@ import com.asmusic.expressive.ui.AppController
 import com.asmusic.expressive.ui.AppRoute
 import com.asmusic.expressive.ui.AppUiState
 import com.asmusic.expressive.ui.components.DetailTopBar
+import com.asmusic.expressive.ui.components.ExpressiveBadge
 import com.asmusic.expressive.ui.components.ExpressiveSegmentedControl
 import com.asmusic.expressive.ui.design.AppSpacing
 import com.asmusic.expressive.ui.design.LocalBottomOverlayInset
@@ -50,6 +51,8 @@ import com.asmusic.expressive.ui.port.CacheUi
 import com.asmusic.expressive.ui.port.CoverColorModeUi
 import com.asmusic.expressive.ui.port.MotionModeUi
 import com.asmusic.expressive.ui.port.ThemeModeUi
+import com.asmusic.expressive.ui.registry.BadgeSpec
+import com.asmusic.expressive.ui.registry.BadgeTone
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -227,15 +230,8 @@ fun SettingsScreen(
                         onCheckedChange = settings::setShowTranslation,
                     )
                     SettingDivider()
-                    SwitchSetting(
-                        title = "逐字高亮",
-                        description = "歌词源提供逐字时间轴时，当前行按字词进度点亮；没有逐字数据的歌曲保持整行高亮。",
-                        checked = prefs.wordByWord,
-                        onCheckedChange = settings::setWordByWord,
-                    )
-                    SettingDivider()
                     Text(
-                        text = "在原生歌词页右上角点“沉浸”可进入 AMLL 沉浸歌词；开启“减少动态”时自动使用静态封面背景。",
+                        text = "在原生歌词页右上角点“沉浸”可进入 AMLL 沉浸歌词，背景统一使用跟随封面的动态流光效果。",
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -369,13 +365,20 @@ private fun SwitchSetting(
     description: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    tag: BadgeSpec? = null,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                if (tag != null) ExpressiveBadge(tag)
+            }
             Spacer(Modifier.height(2.dp))
             Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

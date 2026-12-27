@@ -421,7 +421,6 @@ data class UiPreferences(
     val lyricFont: Float = 23f,
     val showMiniLyrics: Boolean = false,
     val showTranslation: Boolean = true,
-    val wordByWord: Boolean = true,
     val weekGoalMinutes: Int = 700,
     val wifiQuality: String = "exhigh",
     val mobileQuality: String = "exhigh",
@@ -890,8 +889,6 @@ interface SettingsPort {
     fun setShowMiniLyrics(enabled: Boolean)
 
     fun setShowTranslation(enabled: Boolean)
-
-    fun setWordByWord(enabled: Boolean)
 
     fun setWeekGoal(minutes: Int)
 

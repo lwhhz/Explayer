@@ -115,8 +115,9 @@ internal data class SheetCornerRadii(
 )
 
 /**
- * Corner radii of the expanding sheet container, in pixels. Both bottom corners follow the mini
- * player bar's small bottom radius (12dp) so the animation start lines up with the docked bar.
+ * Corner radii of the expanding sheet container, in pixels. All four corners start at the
+ * mini player's large 28dp radius so the dock-to-player transition begins from the same
+ * symmetric silhouette even when the floating navigation bar is hidden.
  */
 internal fun sheetCornerRadiiPx(
     progress: Float,
@@ -124,13 +125,12 @@ internal fun sheetCornerRadiiPx(
 ): SheetCornerRadii {
     val p = progress.coerceIn(0f, 1f)
     return with(density) {
-        val topCorner = lerp(28.dp.toPx(), 0f, p)
-        val bottomCorner = lerp(12.dp.toPx(), 0f, p)
+        val corner = lerp(28.dp.toPx(), 0f, p)
         SheetCornerRadii(
-            topLeft = topCorner,
-            topRight = topCorner,
-            bottomRight = bottomCorner,
-            bottomLeft = bottomCorner,
+            topLeft = corner,
+            topRight = corner,
+            bottomRight = corner,
+            bottomLeft = corner,
         )
     }
 }

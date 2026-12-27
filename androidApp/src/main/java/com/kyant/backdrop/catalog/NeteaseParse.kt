@@ -81,7 +81,7 @@ internal fun parseLrc(raw: String): List<LyricLine> = LrcParser.parse(raw)
  * 这是"新歌页的新专辑歌曲没有歌词"最常见的成因，不是接口拿不到。
  *
  * 这里按行等分整首时长，造一条可用的时间轴：不保证与演唱同步，但歌词能显示、
- * 能跟着播放滚动。逐字高亮不会生效（words 为空），这一点交给 UI 自然降级。
+ * 能跟着播放滚动。逐字时间轴为空，沉浸式歌词会按行时长合成逐字。
  */
 internal fun parsePlainLyric(
     raw: String,

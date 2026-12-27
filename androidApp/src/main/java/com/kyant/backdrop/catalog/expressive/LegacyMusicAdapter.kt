@@ -2205,7 +2205,6 @@ class LegacyMusicAdapter(
                         OldPrefsSnapshot(
                             lyricFont = state.lyricFont,
                             showTranslation = state.showTranslation,
-                            wordByWord = state.wordByWord,
                             weekGoalMinutes = state.weekGoalMinutes,
                             wifiQuality = state.wifiQuality,
                             mobileQuality = state.mobileQuality,
@@ -2231,7 +2230,6 @@ class LegacyMusicAdapter(
                         heartPageHeroPlaylistKeys = own.heartPageHeroPlaylistKeys,
                         heartPageHeroSelectedId = own.heartPageHeroSelectedId,
                         showTranslation = old.showTranslation,
-                        wordByWord = old.wordByWord,
                         weekGoalMinutes = old.weekGoalMinutes,
                         wifiQuality = old.wifiQuality,
                         mobileQuality = old.mobileQuality,
@@ -2289,8 +2287,6 @@ class LegacyMusicAdapter(
             }
 
             override fun setShowTranslation(enabled: Boolean) = bridge.setShowTranslation(enabled)
-
-            override fun setWordByWord(enabled: Boolean) = bridge.setWordByWord(enabled)
 
             override fun setWeekGoal(minutes: Int) = bridge.setWeekGoal(minutes)
 
@@ -2462,7 +2458,6 @@ class LegacyMusicAdapter(
             heartPageHeroPlaylistKeys = own.heartPageHeroPlaylistKeys,
             heartPageHeroSelectedId = own.heartPageHeroSelectedId,
             showTranslation = state.showTranslation,
-            wordByWord = state.wordByWord,
             weekGoalMinutes = state.weekGoalMinutes,
             wifiQuality = state.wifiQuality,
             mobileQuality = state.mobileQuality,
@@ -2595,7 +2590,6 @@ class LegacyMusicAdapter(
     private data class OldPrefsSnapshot(
         val lyricFont: Float,
         val showTranslation: Boolean,
-        val wordByWord: Boolean,
         val weekGoalMinutes: Int,
         val wifiQuality: String,
         val mobileQuality: String,

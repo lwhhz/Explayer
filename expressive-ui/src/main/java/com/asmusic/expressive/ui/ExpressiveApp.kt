@@ -6,6 +6,7 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -125,6 +126,7 @@ import com.asmusic.expressive.ui.design.LocalAppEntryEpoch
 import com.asmusic.expressive.ui.design.LocalArtwork
 import com.asmusic.expressive.ui.design.LocalBottomOverlayInset
 import com.asmusic.expressive.ui.design.LocalExpressiveSafeDrawingInsets
+import com.asmusic.expressive.ui.design.LocalPlaybackGlyphMotionEnabled
 import com.asmusic.expressive.ui.design.LocalPlaylistCoverShapeIds
 import com.asmusic.expressive.ui.design.LocalReduceMotion
 import com.asmusic.expressive.ui.design.LyricsIndex
@@ -162,6 +164,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Entry point of the Expressive front end. It only knows the [MusicPorts] contract and never imports
@@ -226,6 +229,9 @@ fun ExpressiveApp(
     ) {
         CompositionLocalProvider(
             LocalPlaylistCoverShapeIds provides state.preferences.playlistCoverShapes,
+            // The full-screen player/lyrics sheet hides the list and mini bar; stop their
+            // now-playing glyphs from keeping a 60fps Compose frame loop alive underneath.
+            LocalPlaybackGlyphMotionEnabled provides !state.playerExpanded,
             LocalArtwork provides ports.artwork,
             LocalReduceMotion provides reduceMotion,
             LocalAppEntryEpoch provides appEntryEpoch,
@@ -270,6 +276,27 @@ private fun AppShell(
     val sheetScope = rememberCoroutineScope()
     val sheet = remember(sheetScope) { PlayerSheetState(sheetScope) }
     var miniBarBounds by remember { mutableStateOf<Rect?>(null) }
+    // 1 = floating navigation dock visible, 0 = dropped below the window on a secondary route.
+    // A bouncy spring gives the stack a free-fall feel and a soft rebound when it reaches the slot.
+    val dockVisibility =
+        remember { Animatable(if (activeRoute == null) 1f else 0f, visibilityThreshold = 0.0005f) }
+    var navSlotHeightPx by remember { mutableIntStateOf(0) }
+    val dockVisibilityReader = remember(dockVisibility) { { dockVisibility.value } }
+    LaunchedEffect(activeRoute == null, reduceMotion) {
+        val target = if (activeRoute == null) 1f else 0f
+        if (reduceMotion) {
+            dockVisibility.snapTo(target)
+        } else {
+            dockVisibility.animateTo(
+                targetValue = target,
+                animationSpec =
+                    spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessLow,
+                    ),
+            )
+        }
+    }
     var heartPageVisible by remember { mutableStateOf(false) }
     var heartPageClosing by remember { mutableStateOf(false) }
     var heartPageLaunchPreview by remember { mutableFloatStateOf(0f) }
@@ -463,7 +490,20 @@ private fun AppShell(
                         bottomOverlayInset = bottomOverlayInset,
                         modifier = Modifier.fillMaxSize(),
                     )
-                    Column(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                    Column(
+                        modifier =
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                // Layout-stage offset keeps hit testing and boundsInRoot() aligned,
+                                // so the player sheet starts from the dropped mini player position.
+                                .offset {
+                                    IntOffset(
+                                        x = 0,
+                                        y = (navSlotHeightPx * (1f - dockVisibility.value)).roundToInt(),
+                                    )
+                                },
+                    ) {
                         if (state.player.current != null) {
                             MiniPlayerBar(
                                 controller = controller,
@@ -471,12 +511,27 @@ private fun AppShell(
                                 sheet = sheet,
                                 sheetTravelPx = sheetUpTravelPx,
                                 onBarBounds = { miniBarBounds = it },
+                                dockVisibility = dockVisibilityReader,
                                 // Same 16dp side margins and 80dp height as the floating navigation
                                 // bar so the dock and tab bar read as one aligned bottom stack.
                                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
                             )
                         }
-                        if (activeRoute == null) {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .onSizeChanged { navSlotHeightPx = it.height }
+                                    // Off-screen on secondary routes: keep measured height for the
+                                    // shared fall, but remove it from accessibility traversal.
+                                    .then(
+                                        if (activeRoute != null) {
+                                            Modifier.clearAndSetSemantics {}
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
+                        ) {
                             AppNavigationBar(selectedTab = state.tab, onSelect = controller::selectTab)
                         }
                     }
@@ -743,6 +798,7 @@ private fun MiniPlayerBar(
     sheet: PlayerSheetState? = null,
     sheetTravelPx: Float = 0f,
     onBarBounds: ((Rect) -> Unit)? = null,
+    dockVisibility: () -> Float = { 1f },
     modifier: Modifier = Modifier,
 ) {
     val track = state.player.current ?: return
@@ -811,7 +867,7 @@ private fun MiniPlayerBar(
     val duration = state.progress.durationMs.takeIf { it > 0L } ?: track.durationMs
     val trackCoverShape = ExpressiveShapes.trackCover(track.key).toExpressiveShape()
     val (previousSkipShape, nextSkipShape) = rememberMorphingSkipPair(track.key, reduceMotion)
-    val barShape = ExpressiveShapes.playerBarShape
+    val barShape = remember(dockVisibility) { ExpressiveShapes.playerBarShape(dockVisibility) }
     val artist = track.artist.ifBlank { "未知歌手" }
     val showMiniLyrics = prefs.showMiniLyrics
     val lyricsLoad =

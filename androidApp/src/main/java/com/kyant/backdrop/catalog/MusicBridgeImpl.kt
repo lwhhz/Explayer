@@ -1809,7 +1809,7 @@ class MusicBridgeImpl(
                     !File(sourcesDir, "$safe.js").exists()
                 }
             },
-            lyricToggles = { Triple(st.amllTtmlEnabled, st.kugouKrcEnabled, st.wordByWord) },
+            lyricToggles = { st.amllTtmlEnabled to st.kugouKrcEnabled },
             cacheProbe = {
                 val at = System.currentTimeMillis()
                 runCatching {
@@ -2215,11 +2215,6 @@ class MusicBridgeImpl(
         st.weekGoalMinutes = goal
     }
 
-    override fun setWordByWord(enabled: Boolean) {
-        config.wordByWord = enabled
-        st.wordByWord = enabled
-    }
-
     override fun setShowTranslation(enabled: Boolean) {
         config.showTranslation = enabled
         st.showTranslation = enabled
@@ -2294,11 +2289,6 @@ class MusicBridgeImpl(
     override fun setKeepAmllWarm(value: Boolean) {
         config.keepAmllWarm = value
         st.keepAmllWarm = value
-    }
-
-    override fun setAmllStaticBg(value: Boolean) {
-        config.amllStaticBg = value
-        st.amllStaticBg = value
     }
 
     override fun setReduceMotion(enabled: Boolean) {

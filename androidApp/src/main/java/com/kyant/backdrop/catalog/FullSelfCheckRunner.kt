@@ -26,7 +26,7 @@ internal class FullSelfCheckRunner(
     private val nodeLastError: () -> String?,
     private val enabledScriptNames: () -> List<String>,
     private val missingScriptCount: () -> Int,
-    private val lyricToggles: () -> Triple<Boolean, Boolean, Boolean>,
+    private val lyricToggles: () -> Pair<Boolean, Boolean>,
     private val cacheProbe: suspend () -> Boolean,
     private val cacheInfo: suspend () -> CacheInfo?,
     private val usableMb: () -> Long,
@@ -219,11 +219,11 @@ internal class FullSelfCheckRunner(
             SelfCheckLevel.Warn -> warn("音源与歌词源", "音源脚本", scriptDetail)
             SelfCheckLevel.Fail -> fail("音源与歌词源", "音源脚本", scriptDetail)
         }
-        val (ttml, kugouKrc, wordByWord) = lyricToggles()
+        val (ttml, kugouKrc) = lyricToggles()
         ok(
             "音源与歌词源",
             "歌词源",
-            SelfCheckPolicy.lyricSourcesDetail(ttml, kugouKrc, wordByWord),
+            SelfCheckPolicy.lyricSourcesDetail(ttml, kugouKrc),
         )
 
         // ---------------- 缓存与存储 ----------------

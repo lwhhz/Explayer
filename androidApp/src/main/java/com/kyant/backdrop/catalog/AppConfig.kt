@@ -315,12 +315,6 @@ class AppConfig(
         }
 
     // ---- lyric preferences ----
-    var wordByWord: Boolean
-        get() = prefs.getBoolean("lyric_word_by_word", true)
-        set(value) {
-            prefs.edit().putBoolean("lyric_word_by_word", value).apply()
-        }
-
     var showTranslation: Boolean
         get() = prefs.getBoolean("lyric_translation", true)
         set(value) {
@@ -436,9 +430,6 @@ class AppConfig(
             prefs.edit().putBoolean("amll_mask_profanity", value).apply()
         }
 
-    /** Seconds the lyric view keeps the user's scroll before snapping back. */
-    /** Download the next queue song into the audio cache while this one plays. */
-
     /** Keep the AMLL WebView (and its Pixi background) warm while playing. Off by default to save GPU/battery. */
     var keepAmllWarm: Boolean
         get() = prefs.getBoolean("keep_amll_warm", false)
@@ -477,14 +468,7 @@ class AppConfig(
             prefs.edit().putBoolean("heart_mode", value).apply()
         }
 
-    /** 沉浸式歌词用静态（封面模糊）背景，省掉 Pixi 流体背景的开销。 */
-    var amllStaticBg: Boolean
-        get() = prefs.getBoolean("amll_static_bg", false)
-        set(value) {
-            prefs.edit().putBoolean("amll_static_bg", value).apply()
-        }
-
-    /** 「减少动态效果」应用内开关：强制静态歌词背景并关闭卡片流光。 */
+    /** 「减少动态效果」应用内开关：关闭卡片流光。 */
     var reduceMotion: Boolean
         get() = prefs.getBoolean("reduce_motion", false)
         set(value) {

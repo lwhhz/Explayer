@@ -1044,10 +1044,6 @@ fun fakePorts(seed: FakeMusicState = FakeMusicState()): MusicPorts {
                 seed.preferences.value = seed.preferences.value.copy(showTranslation = enabled)
             }
 
-            override fun setWordByWord(enabled: Boolean) {
-                seed.preferences.value = seed.preferences.value.copy(wordByWord = enabled)
-            }
-
             override fun setWeekGoal(minutes: Int) {
                 seed.preferences.value = seed.preferences.value.copy(weekGoalMinutes = minutes)
             }

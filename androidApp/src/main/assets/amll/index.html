@@ -34,6 +34,11 @@
     --amll-lp-font-size: 34px;
     --amll-lp-padding-top: 42%;
     --amll-lp-padding-bottom: 48%;
+    /* AMLL's default plus-lighter blend forces Chromium to re-blend the whole full-screen
+       layer against the opaque backdrop on every lyric frame. The backdrop here is already
+       opaque, so normal source-over compositing keeps the text appearance and avoids the
+       full-screen blend pass on every lyric frame against the fluid background. */
+    mix-blend-mode: normal !important;
   }
   #hint {
     position: fixed; inset: 0; z-index: 3;

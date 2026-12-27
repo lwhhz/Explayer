@@ -936,10 +936,8 @@ class NeteaseDirect(
 
     override suspend fun lyricResult(id: Long): MusicLoadResult<List<LyricLine>> {
         // The v1 endpoint can return tlyric (translation) and yrc (karaoke timings).
-        // Netease only answers with yrc for some crypto/param combinations, so when
-        // word-by-word lyrics are enabled we probe a few variants and keep the first
-        // answer that actually carries word timings.
-        val wantWords = com.kyant.backdrop.catalog.appstore.music.MusicServices.state.wordByWord
+        // Netease only answers with yrc for some crypto/param combinations, so probe a few
+        // variants and keep the first answer that actually carries word timings.
         val karaoke =
             JSONObject()
                 .put("cp", true)
@@ -960,28 +958,17 @@ class NeteaseDirect(
                 .put("yv", 0)
                 .put("ytv", 0)
                 .put("yrv", 0)
-        val plain =
-            JSONObject()
-                .put("cp", false)
-                .put("lv", -1)
-                .put("kv", -1)
-                .put("tv", -1)
-                .put("rv", -1)
 
         data class Attempt(
             val eapi: Boolean,
             val payload: JSONObject,
         )
         val attempts =
-            if (wantWords) {
-                listOf(
-                    Attempt(false, karaoke),
-                    Attempt(true, karaokeEapi),
-                    Attempt(false, karaokeEapi),
-                )
-            } else {
-                listOf(Attempt(false, plain))
-            }
+            listOf(
+                Attempt(false, karaoke),
+                Attempt(true, karaokeEapi),
+                Attempt(false, karaokeEapi),
+            )
 
         var fallback: List<LyricLine> = emptyList()
         var lastError: MusicLoadError? = null
@@ -1010,7 +997,7 @@ class NeteaseDirect(
             var lines = parseYrc(yrc).ifEmpty { parseLrc(lrcRaw) }
             if (lines.size < 2) continue
             if (tlyric.isNotBlank()) lines = withTranslations(lines, tlyric)
-            if (lines.any { it.words.isNotEmpty() } || !wantWords) {
+            if (lines.any { it.words.isNotEmpty() }) {
                 return MusicLoadResult(lines)
             }
             if (fallback.isEmpty()) fallback = lines

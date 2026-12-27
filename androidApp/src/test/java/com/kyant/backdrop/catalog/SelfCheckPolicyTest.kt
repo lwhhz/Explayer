@@ -123,12 +123,12 @@ class SelfCheckPolicyTest {
     @Test
     fun lyricSourcesDetailMapsSwitches() {
         assertEquals(
-            "TTML 开 · 酷狗 KRC 关 · 逐字 开",
-            SelfCheckPolicy.lyricSourcesDetail(ttml = true, kugouKrc = false, wordByWord = true),
+            "TTML 开 · 酷狗 KRC 关",
+            SelfCheckPolicy.lyricSourcesDetail(ttml = true, kugouKrc = false),
         )
         assertEquals(
-            "TTML 关 · 酷狗 KRC 开 · 逐字 关",
-            SelfCheckPolicy.lyricSourcesDetail(ttml = false, kugouKrc = true, wordByWord = false),
+            "TTML 关 · 酷狗 KRC 开",
+            SelfCheckPolicy.lyricSourcesDetail(ttml = false, kugouKrc = true),
         )
     }
 }

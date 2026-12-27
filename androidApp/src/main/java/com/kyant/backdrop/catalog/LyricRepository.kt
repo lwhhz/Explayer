@@ -44,7 +44,8 @@ internal class LyricRepository(
         }
         // v2 key: older entries carry neither translations nor karaoke timings.
         val key = "lyric2:$id"
-        val wantWords = state.wordByWord
+        // Word timings are no longer optional: immersive lyrics consume them directly.
+        val wantWords = true
         // A cached entry is usable unless the caller wants karaoke timings and this
         // entry is known to lack them. "Known" has to include a recorded miss (`nw`):
         // most songs have no yrc at all, so a plain "has words?" test would reject the
@@ -119,7 +120,7 @@ internal class LyricRepository(
             }
             cache.write(
                 key,
-                lyricToJson(fresh, wordsProbedEmpty = state.wordByWord && !hasWords),
+                lyricToJson(fresh, wordsProbedEmpty = !hasWords),
             )
         }
     }

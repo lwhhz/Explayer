@@ -54,9 +54,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -241,7 +238,6 @@ internal fun LyricsPage(
             fraction = fraction,
             showTranslation = prefs.showTranslation,
             lyricFont = prefs.lyricFont,
-            reduceMotion = reduceMotion,
             onClose = onClose,
             onSetImmersive = controller::setLyricsImmersive,
             onOpenQueue = { controller.setQueueExpanded(true) },
@@ -354,7 +350,6 @@ private fun ImmersiveLyricsLayout(
     fraction: Float,
     showTranslation: Boolean,
     lyricFont: Float,
-    reduceMotion: Boolean,
     onClose: () -> Unit,
     onSetImmersive: (Boolean) -> Unit,
     onOpenQueue: () -> Unit,
@@ -385,7 +380,6 @@ private fun ImmersiveLyricsLayout(
                 fontSizeSp = (lyricFont * 1.45f).coerceIn(24f, 56f),
                 maskProfanity = false,
                 resumeDelaySec = 1.5f,
-                reduceMotion = reduceMotion,
                 onSeek = onSeekMs,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -628,24 +622,6 @@ private fun LyricsBody(
                         ) {
                             itemsIndexed(lines, key = { index, line -> "$index-${line.timeMs}" }) { index, line ->
                                 val active = index == currentLineIndex
-                                val karaoke = active && prefs.wordByWord && LyricsIndex.hasUsableWords(line)
-                                val lineText: AnnotatedString =
-                                    if (karaoke) {
-                                        val reached = LyricsIndex.activeWordIndex(line, positionMs)
-                                        val accent = MaterialTheme.colorScheme.primary
-                                        buildAnnotatedString {
-                                            var cursor = 0
-                                            line.words.forEachIndexed { wordIndex, word ->
-                                                append(word.text)
-                                                if (wordIndex <= reached) {
-                                                    addStyle(SpanStyle(color = accent), cursor, cursor + word.text.length)
-                                                }
-                                                cursor += word.text.length
-                                            }
-                                        }
-                                    } else {
-                                        AnnotatedString(line.text.ifBlank { "···" })
-                                    }
                                 val fontSize =
                                     if (active) {
                                         prefs.lyricFont.coerceIn(14f, 40f).sp
@@ -661,22 +637,14 @@ private fun LyricsBody(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
                                     Text(
-                                        text = lineText,
+                                        text = line.text.ifBlank { "···" },
                                         fontSize = fontSize,
                                         fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
                                         color =
-                                            when {
-                                                active && karaoke -> {
-                                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.38f)
-                                                }
-
-                                                active -> {
-                                                    MaterialTheme.colorScheme.primary
-                                                }
-
-                                                else -> {
-                                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-                                                }
+                                            if (active) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
                                             },
                                         textAlign = TextAlign.Center,
                                         lineHeight = (fontSize.value * 1.35f).sp,

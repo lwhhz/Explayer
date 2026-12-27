@@ -227,9 +227,6 @@ class MusicState {
     var qualityOverride by mutableStateOf<String?>(null)
     // ---- lyrics preferences (Customize page) ----
 
-    /** Karaoke (word-by-word) lyrics when Netease provides yrc timings. */
-    var wordByWord by mutableStateOf(true)
-
     /** Show the machine translation under each lyric line when available. */
     var showTranslation by mutableStateOf(true)
 
@@ -276,9 +273,8 @@ class MusicState {
     /** Absolute path of an imported font file; empty = system family. */
     var amllFontFile by mutableStateOf("")
     var amllMaskProfanity by mutableStateOf(true)
-    var amllStaticBg by mutableStateOf(false)
 
-    /** 「减少动态效果」应用内开关：沉浸式歌词固定静态背景、关闭卡片流光。 */
+    /** 「减少动态效果」应用内开关：关闭卡片流光。 */
     var reduceMotion by mutableStateOf(false)
 
     /** 系统级「移除动画」（动画时长缩放为 0）是否生效，由启动时的系统设置写入。 */
@@ -301,7 +297,7 @@ class MusicState {
     var likedIds by mutableStateOf(setOf<Long>())
     var kugouKrcEnabled by mutableStateOf(false)
 
-    /** QQ 音乐歌词（行级 LRC）；逐字高亮由合成逐字开关控制。 */
+    /** QQ 音乐歌词（行级 LRC）；没有真实词级时间轴时由沉浸歌词的合成逐字开关补齐。 */
     var qqLyricEnabled by mutableStateOf(true)
     var lyricSynthWords by mutableStateOf(true)
     var lyricKeepSung by mutableStateOf(true)
@@ -965,10 +961,6 @@ interface MusicBridge {
         state.weekGoalMinutes = minutes.coerceIn(30, 10080)
     }
 
-    fun setWordByWord(enabled: Boolean) {
-        state.wordByWord = enabled
-    }
-
     fun setShowTranslation(enabled: Boolean) {
         state.showTranslation = enabled
     }
@@ -1018,10 +1010,6 @@ interface MusicBridge {
 
     fun setAmllMaskProfanity(value: Boolean) {
         state.amllMaskProfanity = value
-    }
-
-    fun setAmllStaticBg(value: Boolean) {
-        state.amllStaticBg = value
     }
 
     fun setReduceMotion(enabled: Boolean) {

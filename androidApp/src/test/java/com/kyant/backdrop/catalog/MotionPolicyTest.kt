@@ -24,14 +24,6 @@ class MotionPolicyTest {
     }
 
     @Test
-    fun staticAmllBackgroundIsForcedByReduceMotion() {
-        assertFalse(MotionPolicy.useStaticAmllBackground(amllStaticBg = false, reduceMotion = false))
-        assertTrue(MotionPolicy.useStaticAmllBackground(amllStaticBg = true, reduceMotion = false))
-        assertTrue(MotionPolicy.useStaticAmllBackground(amllStaticBg = false, reduceMotion = true))
-        assertTrue(MotionPolicy.useStaticAmllBackground(amllStaticBg = true, reduceMotion = true))
-    }
-
-    @Test
     fun lyricCardFlowRequiresUserOptInAndNoReduceMotion() {
         assertFalse(MotionPolicy.lyricCardFlows(lyricFlow = false, reduceMotion = false))
         assertTrue(MotionPolicy.lyricCardFlows(lyricFlow = true, reduceMotion = false))

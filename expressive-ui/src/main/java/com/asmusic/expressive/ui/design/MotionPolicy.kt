@@ -13,7 +13,4 @@ object MotionPolicy {
         isPlaying: Boolean,
         reduceMotion: Boolean,
     ): Boolean = isPlaying && !reduceMotion
-
-    /** Pixi fluid background is replaced by a static blurred cover when motion is reduced. */
-    fun useAmllFluidBackground(reduceMotion: Boolean): Boolean = !reduceMotion
 }

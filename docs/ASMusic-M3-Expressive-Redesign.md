@@ -1530,3 +1530,14 @@ classic 已废弃，不再作为性能或体验对照基线。
 - 验证：全量门禁通过：`ktlintCheck`（expressive-ui、androidApp）、`verifyExpressiveBoundary`、`:expressive-ui:testDebugUnitTest`（45 套件 / 269 项，0 失败）、`:androidApp:testDebugUnitTest`（92 套件 / 519 项，0 失败）；清理后 `:androidApp:assembleRelease` 成功（R8 + `lintVitalRelease` 0 errors / 0 warnings）；`aapt2` 确认 `package=com.explayer.app`、`versionCode=112`、`versionName=1.4.12`、`native-code=arm64-v8a`；`zipalign -c 4` 通过，`apksigner` 确认 v2 / v3 签名通过，证书沿用 `33485bc4280e2e76b67202626d2e480ee1d919ca6f2f83cd8684b05a26f356bd`。APK 25,124,468 B、SHA-256 `3BECD536D88426D1932B3AC7121D69BE1B826FB69126FFC330BC5DF7ECDBA67A`。
 - 真机与发布：Release APK 已通过 `adb -s 3B15AV00WL600000 install -r` 覆盖安装到真机；在线歌单删除与撤销已在真机用「Skye Newman」实测通过（38 首、顺序一致）。提交并推送 `origin main` 与 tag `v1.4.12`，创建 Latest 正式 GitHub Release：https://github.com/lwhhz/Explayer/releases/tag/v1.4.12 ，上传 APK、源码快照与 `SHA256SUMS.txt`。
 - 发布留痕：Release 提交 `eb93c75` 与 tag `v1.4.12`；`dist/Explayer-1.4.12-source.zip` 35,945,087 B、SHA-256 `57AED640559F3D699FAFC408067109D049A6660E727539750655E1362C3AC0DB`，`dist/SHA256SUMS.txt` 已同步 APK 与源码快照校验值。
+
+## 90. Explayer 1.4.13 正式版发布（底栏落体过渡、歌词清理与沉浸歌词统一动态流光）
+
+- 版本与范围：在 1.4.12（112）基础上将 `versionCode` 升至 113、`versionName` 升至 `1.4.13` 正式版，`README.md` 同步；汇总发布底栏/播放器落体过渡、普通歌词去除逐字高亮、沉浸歌词统一动态流体背景与性能优化。
+- 底栏与播放器过渡：进入歌单等界面时底栏与迷你播放器以自由落体移出并隐藏，到位带官方弹簧回弹；隐藏后播放器异形圆角矩形底边两个小圆角变为与顶边一致的大圆角，`ExpressivePlayerSheet` 及相关形状过渡起点同步调整。
+- 普通歌词去除逐字高亮：移除普通歌词逐字渲染与设置页对应选项，相关偏好字段、桥接接口、解析分支、测试与旧版配置一并清理。
+- 沉浸式歌词统一动态流体背景：彻底移除静态封面背景模式，`AmllImmersiveLyrics` 删除静态参数与 `amllSetStaticBg` 调用，`page.js` 删除静态图层、离屏模糊烘焙与静态分支，Pixi 流体背景始终启用；删除设置页「沉浸歌词动态背景」选项、「高性能影响」标签及 `immersiveFluidBackground` / `amllStaticBg` 持久化与桥接字段，并清理 `MotionPolicy.useAmllFluidBackground` / `useStaticAmllBackground`。
+- 沉浸歌词性能与动画：隐藏页停止封面呼吸、音乐脉冲、播放形状与进度条波浪动画；关闭歌词行实时模糊与全屏实时模糊；流体背景采用 0.36 内部渲染分辨率与统一循环驱动。后续按用户要求移除 24/30fps 限制，歌词弹簧、聚焦缩放、波浪进度条与流体背景恢复跟随屏幕刷新率，并恢复沉浸页底部 Expressive 波浪进度条与统一聚焦缩放动画。
+- 验证：全量门禁通过：`ktlintCheck`（expressive-ui、androidApp）、`verifyExpressiveBoundary`、`:expressive-ui:testDebugUnitTest`、`:androidApp:testDebugUnitTest`；清理后 `:expressive-ui:clean :androidApp:clean :androidApp:assembleRelease` 成功（R8 + `lintVitalRelease` 0 errors / 0 warnings）；`aapt2` 确认 `package=com.explayer.app`、`versionCode=113`、`versionName=1.4.13`、`application-label=Explayer`、`native-code=arm64-v8a`；`zipalign -c 4` 通过，`apksigner` 确认 v2 / v3 签名通过，证书沿用 `33485bc4280e2e76b67202626d2e480ee1d919ca6f2f83cd8684b05a26f356bd`。APK 25,106,420 B、SHA-256 `C7B349D57588ECA5A1D4F5F7AF55E4BBC541053A2E03C1170882B9E63FD0495D`；APK 资源与 DEX 未检出静态背景模式及已移除设置项相关残留字符串。
+- 真机与发布：Release APK 已通过 `adb -s 3B15AV00WL600000 install -r` 覆盖安装，进入沉浸歌词确认动态流体背景持续渲染；提交并推送 `origin main` 与 tag `v1.4.13`，创建 Latest 正式 GitHub Release：https://github.com/lwhhz/Explayer/releases/tag/v1.4.13 ，上传 APK、源码快照与 `SHA256SUMS.txt`。
+- 发布留痕：`dist/Explayer-1.4.13-source.zip` 与 `dist/SHA256SUMS.txt` 将在发布后记录于版本留痕文档。

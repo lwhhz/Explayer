@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Box
@@ -35,7 +36,6 @@ import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.asmusic.expressive.ui.design.LocalArtwork
-import com.asmusic.expressive.ui.design.MotionPolicy
 import com.asmusic.expressive.ui.port.LyricLineUi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -91,7 +91,6 @@ fun AmllImmersiveLyrics(
     fontSizeSp: Float,
     maskProfanity: Boolean,
     resumeDelaySec: Float,
-    reduceMotion: Boolean,
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -107,8 +106,6 @@ fun AmllImmersiveLyrics(
     var pageReady by remember { mutableStateOf(false) }
     var cover by remember(trackKey, coverUrl) { mutableStateOf<String?>(null) }
     val webView = remember { mutableStateOf<WebView?>(null) }
-    // Reduced motion turns the Pixi fluid background into a static blurred cover.
-    val staticBg = !MotionPolicy.useAmllFluidBackground(reduceMotion)
 
     LaunchedEffect(trackKey, coverUrl) {
         cover =
@@ -183,6 +180,9 @@ fun AmllImmersiveLyrics(
                         setBackgroundColor(AndroidColor.BLACK)
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
+                        // Local assets are bundled in the APK; always take the fresh script after an
+                        // in-place update instead of a stale WebView HTTP-cache copy.
+                        settings.cacheMode = WebSettings.LOAD_NO_CACHE
                         settings.allowFileAccess = false
                         settings.allowContentAccess = false
                         @Suppress("DEPRECATION")
@@ -302,11 +302,10 @@ fun AmllImmersiveLyrics(
         view.evaluateJavascript("amllFontsReady()", null)
     }
 
-    LaunchedEffect(pageReady, cover, staticBg) {
+    LaunchedEffect(pageReady, cover) {
         if (!pageReady) return@LaunchedEffect
         val view = webView.value ?: return@LaunchedEffect
         view.evaluateJavascript("amllSetCover(${jsString(cover ?: "")})", null)
-        view.evaluateJavascript("amllSetStaticBg(${if (staticBg) "true" else "false"})", null)
     }
 
     LaunchedEffect(pageReady, positionMs) {

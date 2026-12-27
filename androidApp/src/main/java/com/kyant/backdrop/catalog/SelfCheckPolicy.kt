@@ -112,6 +112,5 @@ internal object SelfCheckPolicy {
     fun lyricSourcesDetail(
         ttml: Boolean,
         kugouKrc: Boolean,
-        wordByWord: Boolean,
-    ): String = "TTML ${if (ttml) "开" else "关"} · 酷狗 KRC ${if (kugouKrc) "开" else "关"} · 逐字 ${if (wordByWord) "开" else "关"}"
+    ): String = "TTML ${if (ttml) "开" else "关"} · 酷狗 KRC ${if (kugouKrc) "开" else "关"}"
 }

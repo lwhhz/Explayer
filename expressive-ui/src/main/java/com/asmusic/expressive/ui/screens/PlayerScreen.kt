@@ -412,9 +412,12 @@ private fun PlayerScreenContent(
     val duration = state.progress.durationMs.takeIf { it > 0L } ?: track.durationMs
     val position = state.progress.positionMs.coerceIn(0L, duration.coerceAtLeast(0L))
     val highlight = palette.getOrNull(0) ?: MaterialTheme.colorScheme.primaryContainer
+    // The lyrics sheet is opaque: stop cover breathing and audio-reactive ripples while it is open
+    // instead of rendering a full extra Compose frame loop underneath the WebView.
+    val artworkAnimationsActive = player.isPlaying && !lyricsOpen
     // One shared breath + rhythm clock keeps the cover, ripples and giant skip shapes in sync.
     val artworkBreathScale =
-        if (MotionPolicy.useBreathingArtwork(player.isPlaying, reduceMotion)) {
+        if (MotionPolicy.useBreathingArtwork(artworkAnimationsActive, reduceMotion)) {
             val transition = rememberInfiniteTransition(label = "artwork-breath")
             val value by
                 transition.animateFloat(
@@ -433,7 +436,7 @@ private fun PlayerScreenContent(
         }
     val musicPulse =
         rememberMusicPulse(
-            isPlaying = player.isPlaying,
+            isPlaying = artworkAnimationsActive,
             reduceMotion = reduceMotion,
             trackKey = track.key,
             audio = controller.ports.audio,

@@ -53,8 +53,6 @@ class LyricsIndexTest {
         assertFalse(MotionPolicy.useWavyProgress(isPlaying = false, reduceMotion = false))
         assertTrue(MotionPolicy.useBreathingArtwork(isPlaying = true, reduceMotion = false))
         assertFalse(MotionPolicy.useBreathingArtwork(isPlaying = true, reduceMotion = true))
-        assertTrue(MotionPolicy.useAmllFluidBackground(reduceMotion = false))
-        assertFalse(MotionPolicy.useAmllFluidBackground(reduceMotion = true))
     }
 
     @Test

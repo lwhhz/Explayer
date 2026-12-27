@@ -25,6 +25,8 @@ window.onerror = function (m, src, line, col) {
   var pendingReturn = false;
   var lastLyricKey = "";
   var styleEl = null;
+  // The immersive page always renders the Pixi fluid gradient background, created lazily.
+  var staticCover = null;
 
   function ensurePlayer() {
     if (player) return player;
@@ -34,7 +36,10 @@ window.onerror = function (m, src, line, col) {
       el.style.width = "100%";
       el.style.height = "100%";
       lyricHost.appendChild(el);
-      player.setEnableBlur(true);
+      // Blurred off-focus lines force WebView to rasterize and composite a separate filter layer
+      // per lyric line every frame. Opacity + scale already provide clear focus hierarchy.
+      player.setEnableBlur(false);
+      // Keep the focus scale animation enabled.
       player.setEnableScale(true);
       // Keep the focused line slightly above the vertical centre, like Apple Music.
       player.setAlignAnchor("center");
@@ -57,8 +62,13 @@ window.onerror = function (m, src, line, col) {
         "position:absolute;inset:0;width:100%;height:100%;display:block;";
       bgHost.appendChild(el);
       background.setFlowSpeed(1);
-      background.setFPS(30);
-      background.resume();
+      // A reduced internal buffer is upscaled by CSS while keeping GPU fill-rate low.
+      background.setRenderScale(0.36);
+      // The unified page loop below drives this renderer directly, in the same task as the
+      // lyric DOM update, so both changes land in one WebView frame. Keep its internal FPS
+      // gate above display refresh so no rAF frame is skipped.
+      background.setFPS(240);
+      background.requestTick = function () {};
     } catch (e) {
       background = null;
       console.error("AMLL BackgroundRender init failed", e);
@@ -326,55 +336,9 @@ window.onerror = function (m, src, line, col) {
     else player.pause();
   };
 
-  // ---- 静态背景：封面居中裁切（cover，不拉伸）+ 模糊，替换掉 Pixi 流体背景 ----
-  var staticBgOn = false, staticCover = null, staticLayer = null, staticShade = null;
-
-  function ensureStaticLayer() {
-    if (staticLayer) return;
-    staticShade = document.createElement("div");
-    staticShade.style.cssText =
-      "position:fixed;inset:0;background:#000;opacity:0;transition:opacity .35s ease;" +
-      "z-index:0;pointer-events:none;";
-    staticLayer = document.createElement("div");
-    staticLayer.style.cssText =
-      "position:fixed;inset:-8%;background-size:cover;background-position:center;" +
-      "background-repeat:no-repeat;filter:blur(46px);transform:scale(1.06);opacity:0;" +
-      "transition:opacity .35s ease;z-index:0;pointer-events:none;";
-    document.body.insertBefore(staticShade, document.body.firstChild);
-    document.body.insertBefore(staticLayer, document.body.firstChild);
-  }
-
-  function applyStaticBg() {
-    ensureStaticLayer();
-    if (staticCover) staticLayer.style.backgroundImage = "url(" + staticCover + ")";
-    staticLayer.style.opacity = staticBgOn ? "1" : "0";
-    staticShade.style.opacity = staticBgOn ? "0.32" : "0";
-    var canvases = document.querySelectorAll("canvas");
-    for (var i = 0; i < canvases.length; i++) canvases[i].style.opacity = staticBgOn ? "0" : "";
-  }
-
-  window.amllSetStaticBg = function (on) {
-    staticBgOn = !!on;
-    applyStaticBg();
-  };
-
-  var EMPTY_COVER = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
-
-  window.amllSetCover = function (coverUrl) {
-    staticCover = coverUrl || null;
-    applyStaticBg();
-    var bg = ensureBackground();
+  function loadBackgroundCover(coverUrl) {
+    var bg = background;
     if (!bg) return;
-    if (!coverUrl) {
-      lastCover = "";
-      var clearImg = new Image();
-      clearImg.onload = function () {
-        try { bg.setAlbum(clearImg, false); } catch (e) {}
-      };
-      clearImg.src = EMPTY_COVER;
-      return;
-    }
-    if (coverUrl === lastCover) return;
     var img = new Image();
     img.onload = function () {
       lastCover = coverUrl;
@@ -385,6 +349,21 @@ window.onerror = function (m, src, line, col) {
       }
     };
     img.src = coverUrl;
+  }
+
+  var EMPTY_COVER = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
+
+  window.amllSetCover = function (coverUrl) {
+    staticCover = coverUrl || null;
+    var bg = ensureBackground();
+    if (!bg) return;
+    if (!coverUrl) {
+      lastCover = "";
+      loadBackgroundCover(EMPTY_COVER);
+      return;
+    }
+    if (coverUrl === lastCover) return;
+    loadBackgroundCover(coverUrl);
   };
 
   // Tap a lyric line -> ask the host to seek there.
@@ -441,32 +420,45 @@ window.onerror = function (m, src, line, col) {
   });
 
   ensurePlayer();
-  ensureBackground();
+  bindLineClicks();
 
-  // AMLL does not drive its own frame loop: the host is expected to call update(dt)
-  // every frame (see the setCurrentTime docs in @applemusic-like-lyrics/core).
+  // Let the lyrics spring and (when enabled) the fluid background run on the display's own
+  // requestAnimationFrame cadence without an artificial frame cap.
   var lastFrame = 0;
+  var onScreen = document.documentElement.clientWidth > 60;
+  function syncOnScreen() {
+    onScreen = document.documentElement.clientWidth > 60;
+  }
+  window.addEventListener("resize", syncOnScreen);
+  syncOnScreen();
+  function scheduleFrame() {
+    requestAnimationFrame(frame);
+  }
   function frame(ts) {
     var dt = lastFrame ? Math.min(ts - lastFrame, 100) : 16;
     lastFrame = ts;
-    // The surface sits at 1 dp while the immersive page is closed: keep the Pixi
-    // context alive but stop burning frames.
-    var onScreen = document.documentElement.clientWidth > 60;
-    if (background) {
-      // Static cover background: pause the fluid render loop entirely instead of
-      // merely hiding the canvas, otherwise Pixi keeps drawing every frame.
-      if (onScreen && !staticBgOn) background.resume();
-      else background.pause();
-    }
     if (player && !document.hidden && onScreen) {
       try {
-        bindLineClicks();
         player.update(dt);
       } catch (e) {
         window.__err = "update: " + (e && e.message ? e.message : e);
       }
     }
-    requestAnimationFrame(frame);
+    if (background) {
+      try {
+        if (onScreen) {
+          background.resume();
+          background.tickHandle = 0;
+          background.onTick(ts);
+        } else {
+          background.pause();
+        }
+      } catch (e) {
+        window.__err = "bg: " + (e && e.message ? e.message : e);
+        console.error("AMLL background tick failed", e);
+      }
+    }
+    scheduleFrame();
   }
-  requestAnimationFrame(frame);
+  scheduleFrame();
 })();

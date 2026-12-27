@@ -404,6 +404,48 @@ class ExpressiveAppRobolectricTest {
     }
 
     @Test
+    fun settingsOmitsRemovedImmersiveFluidToggle() {
+        val seed = FakeMusicState()
+        mount(fakePorts(seed))
+        waitForText("每日精选")
+
+        rule.onNodeWithText("我的").performClick()
+        waitForText("账号与登录")
+        scrollAndClick("设置")
+        waitForText("设置")
+
+        rule.mainClock.autoAdvance = true
+        rule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("显示翻译"))
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithText("歌词字号").assertExists()
+        rule.onNodeWithText("显示翻译").assertExists()
+        rule.onAllNodesWithText("沉浸歌词动态背景").assertCountEquals(0)
+        rule.onAllNodesWithContentDescription("高性能影响").assertCountEquals(0)
+        rule.onAllNodesWithText("逐字高亮").assertCountEquals(0)
+    }
+
+    @Test
+    fun secondaryRouteHidesDockButKeepsMiniPlayer() {
+        val seed = FakeMusicState()
+        mount(fakePorts(seed))
+        waitForText("每日精选")
+        rule.onNodeWithText("播放 6 首").performClick()
+        waitForDescription("暂停")
+
+        rule.onNodeWithText("我的").performClick()
+        waitForText("账号与登录")
+        scrollAndClick("设置")
+        waitForText("设置")
+        rule.onNodeWithContentDescription("迷你播放器").assertExists()
+        rule.onAllNodesWithText("发现").assertCountEquals(0)
+
+        rule.onNodeWithContentDescription("返回").performClick()
+        waitForText("账号与登录")
+        rule.onNodeWithText("发现").assertExists()
+        rule.onNodeWithContentDescription("迷你播放器").assertExists()
+    }
+
+    @Test
     fun homeShowsReadableErrorWithRetry() {
         val base = fakePorts()
         val broken =
@@ -1583,7 +1625,6 @@ class ExpressiveAppRobolectricTest {
         assertEquals("exhigh", prefs.mobileQuality)
         assertEquals(1024, prefs.audioCacheLimitMb)
         assertFalse(prefs.showMiniLyrics)
-        assertTrue(prefs.wordByWord)
     }
 
     @Test

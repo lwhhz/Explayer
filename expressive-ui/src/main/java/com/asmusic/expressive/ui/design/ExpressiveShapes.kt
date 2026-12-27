@@ -18,6 +18,7 @@ import androidx.compose.material3.toPath
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -187,9 +188,16 @@ object ExpressiveShapes {
             RoundedCornerShape(topStart = 18.dp, topEnd = 10.dp, bottomEnd = 32.dp, bottomStart = 32.dp),
         )
 
-    /** Dock bar silhouette: large top shoulders with both lower corners tucked in. */
+    /** Default dock bar silhouette: large top shoulders with both lower corners tucked in. */
     val playerBarShape: Shape =
         RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomEnd = 12.dp, bottomStart = 12.dp)
+
+    /**
+     * Player bar whose lower corners follow the dock visibility. Reads the animation value only
+     * inside draw/layout outline creation, so the mini player content is not recomposed per frame.
+     * Visibility 1 keeps the tucked 12dp bottom corners; visibility 0 makes all four corners 28dp.
+     */
+    fun playerBarShape(dockVisibility: () -> Float): Shape = DockAwarePlayerBarShape(dockVisibility)
 
     /**
      * Floating navigation bar silhouette: the inverse of [playerBarShape], with restrained top
@@ -290,6 +298,34 @@ object ExpressiveShapes {
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun RoundedPolygon.toExpressiveShape(): Shape = this.toShape()
+
+/** Dock-aware rounded rectangle; only the bottom corners morph between 12dp and 28dp. */
+class DockAwarePlayerBarShape(
+    private val dockVisibility: () -> Float,
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val visibility = dockVisibility().coerceIn(0f, 1f)
+        val large = with(density) { 28.dp.toPx() }
+        val small = with(density) { 12.dp.toPx() }
+        val bottom = small + (large - small) * (1f - visibility)
+        return Outline.Rounded(
+            RoundRect(
+                left = 0f,
+                top = 0f,
+                right = size.width,
+                bottom = size.height,
+                topLeftCornerRadius = CornerRadius(large),
+                topRightCornerRadius = CornerRadius(large),
+                bottomRightCornerRadius = CornerRadius(bottom),
+                bottomLeftCornerRadius = CornerRadius(bottom),
+            ),
+        )
+    }
+}
 
 /**
  * Rounded rectangle whose corner radius adapts to the laid-out size instead of stretching
@@ -477,6 +513,13 @@ fun rememberMorphingSkipPair(
     )
 
 /**
+ * Whether "now playing" glyphs in the background should keep morphing. Full-screen opaque
+ * overlays (the player sheet and its lyrics page) turn this off so the hidden list/mini bar
+ * stops forcing a Compose frame on every vsync while it cannot be seen.
+ */
+val LocalPlaybackGlyphMotionEnabled = compositionLocalOf { true }
+
+/**
  * Animated "now playing" glyph: a small MaterialShape that morphs between a circle and a cookie
  * while the track is playing, and rests as a static shape when paused or motion is reduced.
  */
@@ -490,38 +533,41 @@ fun PlaybackShapeGlyph(
     contentDescription: String? = null,
 ) {
     val reduceMotion = LocalReduceMotion.current
-    val animate = isPlaying && !reduceMotion
+    val motionEnabled = LocalPlaybackGlyphMotionEnabled.current
+    val animate = isPlaying && !reduceMotion && motionEnabled
     val morph = remember { Morph(MaterialShapes.Circle, MaterialShapes.Cookie4Sided) }
-    val transition = rememberInfiniteTransition(label = "playback-shape-glyph")
-    val loopProgress by
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec =
-                infiniteRepeatable(
-                    animation = tween(durationMillis = 1_650, easing = FastOutSlowInEasing),
-                    repeatMode = RepeatMode.Reverse,
-                ),
-            label = "glyph-morph",
-        )
-    val spin by
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec =
-                infiniteRepeatable(
-                    animation = tween(durationMillis = 6_400, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart,
-                ),
-            label = "glyph-spin",
-        )
-    val progress =
-        when {
-            animate -> loopProgress
-            isPlaying -> 1f
-            else -> 0.35f
-        }
-    val rotation = if (animate) spin else 0f
+    val progress: Float
+    val rotation: Float
+    if (animate) {
+        val transition = rememberInfiniteTransition(label = "playback-shape-glyph")
+        val loopProgress by
+            transition.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec =
+                    infiniteRepeatable(
+                        animation = tween(durationMillis = 1_650, easing = FastOutSlowInEasing),
+                        repeatMode = RepeatMode.Reverse,
+                    ),
+                label = "glyph-morph",
+            )
+        val spin by
+            transition.animateFloat(
+                initialValue = 0f,
+                targetValue = 360f,
+                animationSpec =
+                    infiniteRepeatable(
+                        animation = tween(durationMillis = 6_400, easing = LinearEasing),
+                        repeatMode = RepeatMode.Restart,
+                    ),
+                label = "glyph-spin",
+            )
+        progress = loopProgress
+        rotation = spin
+    } else {
+        progress = if (isPlaying) 1f else 0.35f
+        rotation = 0f
+    }
     val tint = if (color == Color.Unspecified) MaterialTheme.colorScheme.primary else color
     val path = remember { Path() }
     Canvas(

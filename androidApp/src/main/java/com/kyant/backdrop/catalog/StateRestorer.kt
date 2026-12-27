@@ -30,7 +30,6 @@ internal class StateRestorer(
         state.weekGoalMinutes = config.weekGoalMinutes
         state.wifiQuality = QualityPolicy.normalizeLevel(config.wifiQuality)
         state.mobileQuality = QualityPolicy.normalizeLevel(config.mobileQuality)
-        state.wordByWord = config.wordByWord
         state.showTranslation = config.showTranslation
         state.lyricGlow = config.lyricGlow
         state.amllFontSize = config.amllFontSize
@@ -41,7 +40,6 @@ internal class StateRestorer(
         state.amllTtmlSource = config.amllTtmlSource
         state.amllFontFile = config.amllFontFile
         state.amllResumeDelay = config.amllResumeDelay
-        state.amllStaticBg = config.amllStaticBg
         state.reduceMotion = config.reduceMotion
         state.kugouKrcEnabled = config.kugouKrcEnabled
         state.lyricSynthWords = config.lyricSynthWords
