@@ -149,14 +149,16 @@ fun AmllImmersiveLyrics(
         if (controller != null) {
             val previousLightStatusBars = controller.isAppearanceLightStatusBars
             val previousLightNavigationBars = controller.isAppearanceLightNavigationBars
-            controller.hide(WindowInsetsCompat.Type.systemBars())
+            // Immersive lyrics hide the status bar only; the navigation bar (and the
+            // system gesture pill) stays visible and keeps the user's normal back/gesture affordance.
+            controller.hide(WindowInsetsCompat.Type.statusBars())
             controller.systemBarsBehavior =
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            // Immersive lyrics sit on a black surface; keep any transient system bar icons light.
+            // The lyric surface is black; keep status and navigation indicators light.
             controller.isAppearanceLightStatusBars = false
             controller.isAppearanceLightNavigationBars = false
             onDispose {
-                controller.show(WindowInsetsCompat.Type.systemBars())
+                controller.show(WindowInsetsCompat.Type.statusBars())
                 controller.isAppearanceLightStatusBars = previousLightStatusBars
                 controller.isAppearanceLightNavigationBars = previousLightNavigationBars
             }
@@ -275,7 +277,7 @@ fun AmllImmersiveLyrics(
         if (!pageReady) return@LaunchedEffect
         val view = webView.value ?: return@LaunchedEffect
         view.evaluateJavascript(
-            "amllSetLyric(\"\", ${jsString(linesJson(lines))})",
+            "amllSetLyric(\"\", ${jsString(amllLyricLinesJson(lines))})",
             null,
         )
         // Re-apply the current time after replacing the lyric so a paused player also
@@ -331,30 +333,134 @@ fun AmllImmersiveLyrics(
     }
 }
 
-private fun linesJson(lines: List<LyricLineUi>): String {
+/**
+ * Builds the JSON payload consumed by AMLL. Lines that already carry real karaoke word timings
+ * keep them untouched; plain line-timed lyrics get synthetic per-character timings distributed
+ * across the line so the immersive player always animates word by word instead of appearing
+ * as static text.
+ */
+internal fun amllLyricLinesJson(lines: List<LyricLineUi>): String {
     val array = JSONArray()
-    lines.forEach { line ->
+    lines.forEachIndexed { index, line ->
         val item =
             JSONObject()
                 .put("t", line.timeMs)
                 .put("text", line.text)
         if (!line.translation.isNullOrBlank()) item.put("tr", line.translation)
-        if (line.words.size > 1) {
-            val words = JSONArray()
-            line.words.forEach { word ->
-                words.put(
-                    JSONObject()
-                        .put("t", word.timeMs)
-                        .put("d", word.durationMs.coerceAtLeast(1L))
-                        .put("s", word.text),
-                )
+        val words =
+            if (line.words.size > 1) {
+                realWordsJson(line)
+            } else {
+                syntheticWordsJson(line, resolveLineEndMs(lines, index))
             }
-            item.put("w", words)
-        }
+        if (words != null) item.put("w", words)
         array.put(item)
     }
     return array.toString()
 }
+
+private fun realWordsJson(line: LyricLineUi): JSONArray {
+    val words = JSONArray()
+    line.words.forEach { word ->
+        words.put(
+            JSONObject()
+                .put("t", word.timeMs)
+                .put("d", word.durationMs.coerceAtLeast(1L))
+                .put("s", word.text),
+        )
+    }
+    return words
+}
+
+private fun resolveLineEndMs(
+    lines: List<LyricLineUi>,
+    index: Int,
+): Long {
+    val start = lines[index].timeMs
+    val next = lines.getOrNull(index + 1)?.timeMs ?: 0L
+    return if (next > start) next else start + AMLL_DEFAULT_LINE_MS
+}
+
+private fun syntheticWordsJson(
+    line: LyricLineUi,
+    nextLineTimeMs: Long,
+): JSONArray? {
+    val tokens = splitCodePoints(line.text)
+    if (tokens.isEmpty()) return null
+    val available = (nextLineTimeMs - line.timeMs).coerceAtLeast(1L)
+    // Long instrumental gaps should not stretch the reveal across the whole silence.
+    val natural = (tokens.size * AMLL_SYNTHETIC_CHAR_MS).coerceAtLeast(AMLL_SYNTHETIC_MIN_MS)
+    val span = available.coerceAtMost(natural).coerceAtLeast(tokens.size.toLong())
+    val weights = tokens.map(::tokenWeight)
+    val totalWeight = weights.sum().coerceAtLeast(0.0001)
+    val words = JSONArray()
+    var cumulative = 0.0
+    var cursor = line.timeMs
+    val lineEnd = line.timeMs + span
+    tokens.forEachIndexed { index, token ->
+        cumulative += weights[index]
+        val remainingAfter = tokens.lastIndex - index
+        val end =
+            if (index == tokens.lastIndex) {
+                lineEnd
+            } else {
+                val rawBoundary = line.timeMs + kotlin.math.round(span * (cumulative / totalWeight)).toLong()
+                // Keep at least 1 ms per remaining token and never end before the cursor.
+                rawBoundary.coerceIn(cursor + 1L, lineEnd - remainingAfter)
+            }
+        words.put(
+            JSONObject()
+                .put("t", cursor)
+                .put("d", (end - cursor).coerceAtLeast(1L))
+                .put("s", token),
+        )
+        cursor = end
+    }
+    return words
+}
+
+private fun splitCodePoints(text: String): List<String> {
+    if (text.isEmpty()) return emptyList()
+    val tokens = ArrayList<String>(text.length)
+    var index = 0
+    while (index < text.length) {
+        val codePoint = text.codePointAt(index)
+        val length = Character.charCount(codePoint)
+        tokens.add(text.substring(index, index + length))
+        index += length
+    }
+    return tokens
+}
+
+private fun tokenWeight(token: String): Double {
+    val codePoint = token.codePointAt(0)
+    return when {
+        Character.isWhitespace(codePoint) -> 0.18
+        isTrailingPunctuation(codePoint) -> 0.32
+        Character.UnicodeScript.of(codePoint) == Character.UnicodeScript.HAN -> 1.0
+        Character.isLetterOrDigit(codePoint) -> 0.62
+        else -> 0.45
+    }
+}
+
+private fun isTrailingPunctuation(codePoint: Int): Boolean =
+    codePoint == '，'.code ||
+        codePoint == '。'.code ||
+        codePoint == '、'.code ||
+        codePoint == '；'.code ||
+        codePoint == '：'.code ||
+        codePoint == '！'.code ||
+        codePoint == '？'.code ||
+        codePoint == ','.code ||
+        codePoint == '.'.code ||
+        codePoint == ';'.code ||
+        codePoint == ':'.code ||
+        codePoint == '!'.code ||
+        codePoint == '?'.code
+
+private const val AMLL_DEFAULT_LINE_MS = 3_000L
+private const val AMLL_SYNTHETIC_CHAR_MS = 240L
+private const val AMLL_SYNTHETIC_MIN_MS = 1_400L
 
 /** JS string literal for `evaluateJavascript`, escaping HTML-significant code units too. */
 private fun jsString(value: String): String {

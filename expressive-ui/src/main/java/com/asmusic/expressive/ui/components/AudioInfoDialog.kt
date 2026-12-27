@@ -6,15 +6,19 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -46,6 +50,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -328,24 +335,41 @@ private fun SignalPathPage(
         } else {
             1f
         }
+    val path = info.signalPath
+    val railColor =
+        if (active) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.outlineVariant
+        }
     LazyColumn(
         modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
     ) {
-        itemsIndexed(info.signalPath, key = { _, stage -> stage.id }) { index, stage ->
-            SignalPathStageCard(stage, active = active, pulseAlpha = pulseAlpha)
-            if (index < info.signalPath.lastIndex) {
-                SignalPathConnector(active = active, pulseAlpha = pulseAlpha)
+        itemsIndexed(path, key = { _, stage -> stage.id }) { index, stage ->
+            SignalPathStageRow(
+                stage = stage,
+                railColor = railColor.copy(alpha = if (active) pulseAlpha else 1f),
+                active = active,
+                pulseAlpha = pulseAlpha,
+                isFirst = index == 0,
+                isLast = index == path.lastIndex,
+            )
+            if (index < path.lastIndex) {
+                SignalPathConnector(color = railColor.copy(alpha = if (active) pulseAlpha else 1f))
             }
         }
     }
 }
 
 @Composable
-private fun SignalPathStageCard(
+private fun SignalPathStageRow(
     stage: SignalPathStageUi,
+    railColor: Color,
     active: Boolean,
     pulseAlpha: Float,
+    isFirst: Boolean,
+    isLast: Boolean,
 ) {
     val badgeContainer =
         if (active) {
@@ -359,15 +383,32 @@ private fun SignalPathStageCard(
         } else {
             MaterialTheme.colorScheme.onSurfaceVariant
         }
-    Row(Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.width(30.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+    // The rail fills the whole card row and draws behind the badge, so the line runs
+    // continuously through every stage and the badge stays centred on its info block.
+    Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+        Box(
+            modifier = Modifier.width(34.dp).fillMaxHeight(),
+            contentAlignment = Alignment.Center,
         ) {
+            Canvas(Modifier.fillMaxSize()) {
+                val centerX = size.width / 2f
+                val centerY = size.height / 2f
+                val top = if (isFirst) centerY else 0f
+                val bottom = if (isLast) centerY else size.height
+                if (bottom > top) {
+                    drawLine(
+                        color = railColor,
+                        start = Offset(centerX, top),
+                        end = Offset(centerX, bottom),
+                        strokeWidth = 2.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                }
+            }
             Box(
                 modifier =
                     Modifier
-                        .size(26.dp)
+                        .size(28.dp)
                         .graphicsLayer { alpha = if (active) pulseAlpha else 0.9f }
                         .background(badgeContainer, CircleShape),
                 contentAlignment = Alignment.Center,
@@ -375,14 +416,14 @@ private fun SignalPathStageCard(
                 Icon(
                     imageVector = stageIcon(stage.kind),
                     contentDescription = null,
-                    modifier = Modifier.size(15.dp),
+                    modifier = Modifier.size(16.dp),
                     tint = badgeContent,
                 )
             }
         }
         Spacer(Modifier.width(8.dp))
         Surface(
-            modifier = Modifier.weight(1f).padding(bottom = 2.dp),
+            modifier = Modifier.weight(1f),
             shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
         ) {
@@ -412,22 +453,13 @@ private fun SignalPathStageCard(
 }
 
 @Composable
-private fun SignalPathConnector(
-    active: Boolean,
-    pulseAlpha: Float,
-) {
-    val color =
-        if (active) {
-            MaterialTheme.colorScheme.primary.copy(alpha = pulseAlpha)
-        } else {
-            MaterialTheme.colorScheme.outlineVariant
-        }
-    Row(Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.width(30.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+private fun SignalPathConnector(color: Color) {
+    Row(Modifier.fillMaxWidth().height(10.dp)) {
+        Box(
+            modifier = Modifier.width(34.dp).fillMaxHeight(),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(Modifier.width(2.dp).height(18.dp).background(color))
+            Box(Modifier.width(2.dp).fillMaxHeight().background(color))
         }
     }
 }

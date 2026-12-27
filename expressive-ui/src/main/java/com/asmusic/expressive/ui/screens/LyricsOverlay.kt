@@ -200,9 +200,9 @@ internal fun LyricsPage(
     val currentLineIndex = LyricsIndex.currentLine(lines, position)
     val immersive = prefs.lyricsImmersive
     val listState = rememberLazyListState()
-    // AMLL hides the system bars once the immersive WebView is attached, which zeroes live
-    // WindowInsets. Capture the real bar heights first (falling back to common phone heights)
-    // so the gradient top bar and monochrome transport controls stay clear of cutouts/gesture area.
+    // Immersive mode hides the status bar while the navigation bar / gesture pill stays visible,
+// so live insets keep the gradient top bar and monochrome transport controls clear of the
+// cutout and gesture area; fall back to common phone heights while insets are settling.
     val density = LocalDensity.current
     val liveTopInset = WindowInsets.statusBars.getTop(density)
     val liveBottomInset = WindowInsets.navigationBars.getBottom(density)
