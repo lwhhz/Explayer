@@ -1834,6 +1834,22 @@ class LegacyMusicAdapter(
                                 safFolderPermissions.isDocumentReadable(documentUri)
                             }
                         }
+                    val tagTrackNos =
+                        withContext(Dispatchers.IO) {
+                            val tagStore = LocalTagStore.get(appContext)
+                            effective.songs.map { song ->
+                                if (song.platform != MusicPlatform.Local) {
+                                    0
+                                } else {
+                                    runCatching {
+                                        tagStore
+                                            .getOrRead(song.sourceId, song.sizeBytes, song.localFileModifiedMs)
+                                            ?.trackNumber
+                                            ?.takeIf { it > 0 }
+                                    }.getOrNull() ?: 0
+                                }
+                            }
+                        }
                     DetailUi(
                         title = reconciled.name,
                         subtitle =
@@ -1846,8 +1862,9 @@ class LegacyMusicAdapter(
                             effective.coverUrl?.takeIf { it.isNotBlank() }
                                 ?: effective.songs.firstOrNull()?.let(::coverHintFor),
                         tracks =
-                            effective.songs.map { song ->
-                                val track = song.toUi()
+                            effective.songs.mapIndexed { index, song ->
+                                val track =
+                                    song.toUi().copy(tagTrackNo = tagTrackNos.getOrElse(index) { 0 })
                                 if (song.platform == MusicPlatform.Local && song.sourceId in unreadableDocuments) {
                                     track.copy(unavailable = true)
                                 } else {

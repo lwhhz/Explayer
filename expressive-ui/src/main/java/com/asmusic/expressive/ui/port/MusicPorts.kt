@@ -48,6 +48,8 @@ data class TrackUi(
     val platformExtra: String = "",
     /** 本地标签扩展字段（曲目/碟号用于目录内排序，其余供歌曲信息按需展示）。 */
     val trackNo: Int = 0,
+    /** 本地音频文件内嵌标签里的曲目号；0 表示标签未提供（区别于可能来自文件名的 [trackNo]）。 */
+    val tagTrackNo: Int = 0,
     val trackTotal: Int = 0,
     val discNo: Int = 0,
     val discTotal: Int = 0,

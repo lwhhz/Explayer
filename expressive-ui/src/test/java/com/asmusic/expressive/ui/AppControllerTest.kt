@@ -285,6 +285,47 @@ class AppControllerTest {
     }
 
     @Test
+    fun sortLocalPlaylistByTrackNumbersReordersAndReports() {
+        val local = seed.localPlaylists.single()
+        local.tracks.clear()
+        local.tracks +=
+            listOf(
+                seed.tracks[0].copy(key = "local:untagged-1", trackNo = 5, tagTrackNo = 0),
+                seed.tracks[1].copy(key = "local:three", trackNo = 3, tagTrackNo = 3),
+                seed.tracks[2].copy(key = "local:one", trackNo = 1, tagTrackNo = 1),
+                seed.tracks[3].copy(key = "local:untagged-2", trackNo = 2, tagTrackNo = 0),
+                seed.tracks[4].copy(key = "local:two", trackNo = 2, tagTrackNo = 2),
+            )
+        val tokenBefore = controller.state.value.refreshToken
+
+        controller.sortLocalPlaylistByTrackNumbers("9001")
+
+        assertEquals(
+            listOf("local:one", "local:two", "local:three", "local:untagged-1", "local:untagged-2"),
+            local.tracks.map { it.key },
+        )
+        assertEquals(tokenBefore + 1, controller.state.value.refreshToken)
+        assertEquals("已按曲目号排序", controller.state.value.message)
+
+        // 已经有序时不重复写盘，只提示已排序。
+        controller.sortLocalPlaylistByTrackNumbers("9001")
+        assertEquals(tokenBefore + 1, controller.state.value.refreshToken)
+        assertEquals("歌曲已按曲目号排序", controller.state.value.message)
+    }
+
+    @Test
+    fun sortLocalPlaylistByTrackNumbersReportsWhenNoTagNumbersExist() {
+        val local = seed.localPlaylists.single()
+        val originalKeys = local.tracks.map { it.key }
+        local.tracks.replaceAll { it.copy(trackNo = it.key.takeLast(1).toIntOrNull() ?: 0, tagTrackNo = 0) }
+
+        controller.sortLocalPlaylistByTrackNumbers("9001")
+
+        assertEquals(originalKeys, local.tracks.map { it.key })
+        assertEquals("歌单中的歌曲没有可用的曲目号标签", controller.state.value.message)
+    }
+
+    @Test
     fun moveLocalPlaylistReordersOnlyLocalPlaylistsAndReports() {
         seed.addLocalPlaylist("周末歌单")
         assertEquals(listOf("本地收藏", "周末歌单"), seed.localPlaylists.map { it.name })

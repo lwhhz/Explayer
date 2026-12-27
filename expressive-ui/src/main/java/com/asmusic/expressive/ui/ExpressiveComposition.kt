@@ -2,6 +2,7 @@ package com.asmusic.expressive.ui
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -402,7 +403,7 @@ private fun ExpressiveRegistries.registerDefaultPlaylistCreation(controller: App
     }
 }
 
-/** 默认歌单管理动作：本地歌单支持重命名、在本地歌单中上移 / 下移与删除；来源能力驱动重扫 / 重新授权。 */
+/** 默认歌单管理动作：本地歌单支持重命名、按曲目号排序、在本地歌单中上移 / 下移与删除；来源能力驱动重扫 / 重新授权。 */
 private fun ExpressiveRegistries.registerDefaultPlaylistActions(controller: AppController) {
     playlistActions.register { target ->
         if (!target.isLocal) {
@@ -423,6 +424,15 @@ private fun ExpressiveRegistries.registerDefaultPlaylistActions(controller: AppC
                         label = "重命名",
                         icon = Icons.Rounded.Edit,
                         priority = 10,
+                    ),
+                )
+                add(
+                    PlaylistActionSpec(
+                        id = "sort-by-track-number",
+                        label = "按曲目号排序",
+                        icon = Icons.AutoMirrored.Rounded.Sort,
+                        priority = 9,
+                        contentDescription = "按歌曲标签里的曲目号自动排序",
                     ),
                 )
                 if (PlaylistCapabilityIds.RESCAN in target.capabilities) {
@@ -587,6 +597,9 @@ private fun ExpressiveRegistries.registerDefaultPlaylistActions(controller: AppC
                 onConfirm = { name -> controller.renameLocalPlaylist(target.playlistId, name) },
             ),
         )
+    }
+    playlistActions.registerHandler("sort-by-track-number") { target ->
+        controller.sortLocalPlaylistByTrackNumbers(target.playlistId)
     }
     playlistActions.registerHandler("move-up") { target -> controller.moveLocalPlaylist(target.playlistId, offset = -1) }
     playlistActions.registerHandler("move-down") { target -> controller.moveLocalPlaylist(target.playlistId, offset = 1) }

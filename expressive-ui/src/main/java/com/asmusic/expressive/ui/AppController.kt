@@ -2,6 +2,7 @@ package com.asmusic.expressive.ui
 
 import androidx.compose.runtime.Immutable
 import com.asmusic.expressive.ui.design.PlaylistCoverShapeOption
+import com.asmusic.expressive.ui.local.LocalPlaylistTrackNumberSort
 import com.asmusic.expressive.ui.port.ArtistUi
 import com.asmusic.expressive.ui.port.DownloadQualityUi
 import com.asmusic.expressive.ui.port.HEART_PAGE_DEFAULT_HERO_ID
@@ -1724,6 +1725,40 @@ class AppController(
                 showMessage("已调整歌曲顺序")
             } else {
                 showMessage("调整歌曲顺序失败，请稍后重试")
+            }
+        }
+    }
+
+    /** 按歌曲标签里的曲目号自动排序：有编号的升序在前，无编号的保持原相对顺序排在后面。 */
+    fun sortLocalPlaylistByTrackNumbers(playlistId: String) {
+        scope.launch {
+            val playlist =
+                runCatching { ports.library.localPlaylists() }
+                    .getOrNull()
+                    ?.firstOrNull { it.sourceId == playlistId }
+            val detail =
+                playlist?.let { target ->
+                    runCatching { ports.library.localPlaylistTracks(target) }.getOrNull()
+                }
+            if (detail == null) {
+                showMessage("按曲目号排序失败，请稍后重试")
+                return@launch
+            }
+            val ordered = LocalPlaylistTrackNumberSort.orderedTrackKeys(detail.tracks)
+            if (ordered == null) {
+                showMessage("歌单中的歌曲没有可用的曲目号标签")
+                return@launch
+            }
+            if (ordered == detail.tracks.map { it.key }) {
+                showMessage("歌曲已按曲目号排序")
+                return@launch
+            }
+            val ok = runCatching { ports.library.reorderLocalPlaylistTracks(playlistId, ordered) }.getOrDefault(false)
+            if (ok) {
+                refresh()
+                showMessage("已按曲目号排序")
+            } else {
+                showMessage("按曲目号排序失败，请稍后重试")
             }
         }
     }
