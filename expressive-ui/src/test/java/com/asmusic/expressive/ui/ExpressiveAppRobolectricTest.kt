@@ -487,9 +487,9 @@ class ExpressiveAppRobolectricTest {
 
         rule.onAllNodesWithContentDescription("播放队列").onFirst().performClick()
         waitForText("切换播放模式")
-        rule.onNodeWithContentDescription("关闭播放队列").assertIsDisplayed()
-        rule.onNodeWithContentDescription("关闭播放队列").performClick()
-        waitForText("正在播放")
+        // Tablet queue now opens in the same bottom-sheet form as the player's other control pages.
+        rule.onNodeWithContentDescription("下移《夜航信号》").assertExists()
+        rule.onAllNodesWithContentDescription("关闭播放队列").assertCountEquals(0)
     }
 
     @Test

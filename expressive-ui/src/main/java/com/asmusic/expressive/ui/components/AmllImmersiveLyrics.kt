@@ -93,6 +93,7 @@ fun AmllImmersiveLyrics(
     resumeDelaySec: Float,
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    hideSystemStatusBar: Boolean = true,
 ) {
     val context = LocalContext.current
     val artwork = LocalArtwork.current
@@ -140,10 +141,10 @@ fun AmllImmersiveLyrics(
             }
     }
 
-    DisposableEffect(activity) {
+    DisposableEffect(activity, hideSystemStatusBar) {
         val window = activity?.window
         val controller = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
-        if (controller != null) {
+        if (controller != null && hideSystemStatusBar) {
             val previousLightStatusBars = controller.isAppearanceLightStatusBars
             val previousLightNavigationBars = controller.isAppearanceLightNavigationBars
             // Immersive lyrics hide the status bar only; the navigation bar (and the

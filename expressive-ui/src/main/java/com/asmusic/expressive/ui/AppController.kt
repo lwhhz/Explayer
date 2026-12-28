@@ -232,6 +232,10 @@ class AppController(
     val ports: com.asmusic.expressive.ui.port.MusicPorts,
     private val scope: CoroutineScope,
     private val inputInspectionDebounceMs: Long = 250L,
+    // Tablet docked player: back should navigate the page stack/leave the app instead of
+    // collapsing the expanded player. Phones keep the original behavior (system back is
+    // intercepted by the full-screen player sheet itself).
+    private val keepPlayerOpenOnBack: Boolean = false,
 ) {
     private val _state = MutableStateFlow(AppUiState())
     val state: StateFlow<AppUiState> = _state.asStateFlow()
@@ -341,7 +345,7 @@ class AppController(
                     current.copy(queueExpanded = false)
                 }
 
-                current.playerExpanded -> {
+                current.playerExpanded && !keepPlayerOpenOnBack -> {
                     current.copy(playerExpanded = false)
                 }
 

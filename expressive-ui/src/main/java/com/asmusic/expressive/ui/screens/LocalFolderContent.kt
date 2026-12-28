@@ -50,7 +50,9 @@ import com.asmusic.expressive.ui.components.ShapedPanel
 import com.asmusic.expressive.ui.components.TrackRow
 import com.asmusic.expressive.ui.design.AppSpacing
 import com.asmusic.expressive.ui.design.ExpressiveShapes
-import com.asmusic.expressive.ui.design.LocalBottomOverlayInset
+import com.asmusic.expressive.ui.design.WideListContentMaxWidth
+import com.asmusic.expressive.ui.design.expressiveBottomContentPadding
+import com.asmusic.expressive.ui.design.wideCentered
 import com.asmusic.expressive.ui.port.LocalFolderCrumbUi
 import com.asmusic.expressive.ui.port.LocalFolderEntryUi
 import com.asmusic.expressive.ui.port.LocalFolderPageUi
@@ -86,11 +88,11 @@ fun LocalFolderScreen(
             is LoadState.Success -> {
                 val page = load.value
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.wideCentered(WideListContentMaxWidth).fillMaxSize(),
                     contentPadding =
                         PaddingValues(
                             top = AppSpacing.xs,
-                            bottom = 140.dp + LocalBottomOverlayInset.current,
+                            bottom = expressiveBottomContentPadding(140.dp),
                         ),
                     verticalArrangement = Arrangement.spacedBy(AppSpacing.sm),
                 ) {
@@ -307,6 +309,7 @@ internal fun LazyListScope.localFolderItems(
                 val current = state.player.current?.key == track.key
                 TrackRow(
                     track = track,
+                    modifier = Modifier.wideCentered(WideListContentMaxWidth),
                     isCurrent = current,
                     isPlaying = current && state.player.isPlaying,
                     onClick = { controller.playFrom(tracks, track) },
@@ -327,6 +330,7 @@ internal fun LazyListScope.localFolderItems(
             LocalFolderRow(
                 folder = folder,
                 onClick = { controller.push(AppRoute.LocalFolder(folder.id)) },
+                modifier = Modifier.wideCentered(WideListContentMaxWidth),
             )
         }
     }
@@ -338,6 +342,7 @@ internal fun LazyListScope.localFolderItems(
             val current = state.player.current?.key == track.key
             TrackRow(
                 track = track,
+                modifier = Modifier.wideCentered(WideListContentMaxWidth),
                 isCurrent = current,
                 isPlaying = current && state.player.isPlaying,
                 onClick = { controller.playFrom(page.tracks, track) },

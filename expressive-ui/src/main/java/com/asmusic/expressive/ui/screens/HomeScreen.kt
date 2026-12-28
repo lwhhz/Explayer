@@ -59,6 +59,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.asmusic.expressive.ui.AppController
@@ -74,11 +76,13 @@ import com.asmusic.expressive.ui.components.PageTitle
 import com.asmusic.expressive.ui.components.PlaylistCard
 import com.asmusic.expressive.ui.components.SectionHeader
 import com.asmusic.expressive.ui.components.ShapedPanel
+import com.asmusic.expressive.ui.design.AppDeviceClass
 import com.asmusic.expressive.ui.design.AppSpacing
 import com.asmusic.expressive.ui.design.ExpressiveShapes
+import com.asmusic.expressive.ui.design.LocalAppDeviceClass
 import com.asmusic.expressive.ui.design.LocalAppEntryEpoch
-import com.asmusic.expressive.ui.design.LocalBottomOverlayInset
 import com.asmusic.expressive.ui.design.LocalReduceMotion
+import com.asmusic.expressive.ui.design.expressiveBottomContentPadding
 import com.asmusic.expressive.ui.design.rememberMorphingRandomChipPair
 import com.asmusic.expressive.ui.design.responsiveGridColumns
 import com.asmusic.expressive.ui.port.PlaylistKindUi
@@ -117,7 +121,7 @@ fun HomeScreen(
             }
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = AppSpacing.xs, bottom = 116.dp + LocalBottomOverlayInset.current),
+            contentPadding = PaddingValues(top = AppSpacing.xs, bottom = expressiveBottomContentPadding(116.dp)),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.sm),
         ) {
             item(key = "header") {
@@ -186,9 +190,10 @@ fun HomeScreen(
                 is LoadState.Success -> {
                     val today = load.value
                     val dailyPlaylist = today.dailyPlaylist ?: today.daily.toCollectionForTracks()
-                    val hotPlaylists = today.homeHotPreview()
-                    val albums = today.homeAlbumPreview()
-                    val charts = today.homeChartPreview()
+                    val previewLimit = homePreviewLimitFor(gridColumns)
+                    val hotPlaylists = today.homeHotPreview(previewLimit)
+                    val albums = today.homeAlbumPreview(previewLimit)
+                    val charts = today.homeChartPreview(previewLimit)
                     val playlists = today.playlists.distinctBy { it.stableKey }.take(10)
                     val hasDaily = dailyPlaylist != null
                     val nothingToShow =
@@ -314,12 +319,20 @@ fun HomeScreen(
 
 internal const val HOME_SECTION_PREVIEW_LIMIT = 4
 
-internal fun TodayUi.homeHotPreview(): List<PlaylistUi> = hotPlaylists.distinctBy { it.stableKey }.take(HOME_SECTION_PREVIEW_LIMIT)
+/**
+ * Home section preview count: phones keep the original 2×2 (4 cards); wider grids fill two full
+ * rows so a 5-column tablet layout never leaves a trailing empty column.
+ */
+internal fun homePreviewLimitFor(columns: Int): Int = maxOf(HOME_SECTION_PREVIEW_LIMIT, columns.coerceAtLeast(1) * 2)
 
-internal fun TodayUi.homeAlbumPreview(): List<PlaylistUi> =
-    newAlbums.ifEmpty { newReleases }.distinctBy { it.stableKey }.take(HOME_SECTION_PREVIEW_LIMIT)
+internal fun TodayUi.homeHotPreview(limit: Int = HOME_SECTION_PREVIEW_LIMIT): List<PlaylistUi> =
+    hotPlaylists.distinctBy { it.stableKey }.take(limit)
 
-internal fun TodayUi.homeChartPreview(): List<PlaylistUi> = charts.distinctBy { it.stableKey }.take(HOME_SECTION_PREVIEW_LIMIT)
+internal fun TodayUi.homeAlbumPreview(limit: Int = HOME_SECTION_PREVIEW_LIMIT): List<PlaylistUi> =
+    newAlbums.ifEmpty { newReleases }.distinctBy { it.stableKey }.take(limit)
+
+internal fun TodayUi.homeChartPreview(limit: Int = HOME_SECTION_PREVIEW_LIMIT): List<PlaylistUi> =
+    charts.distinctBy { it.stableKey }.take(limit)
 
 private fun List<TrackUi>.toCollectionForTracks(): PlaylistUi? {
     val head = firstOrNull() ?: return null
@@ -340,6 +353,8 @@ private val HeroCardShape = RoundedCornerShape(32.dp)
 private val HeroActionHeight = 48.dp
 private val HeroActionSpacing = 12.dp
 private val HeroRowMinWidth = 148.dp
+private val HeroWideBreakpoint = 640.dp
+private val HeroWideDeckWidth = 300.dp
 private val FanCardShape = RoundedCornerShape(14.dp)
 private val FanSlotAngles = listOf(-22f, -11f, 0f, 11f, 22f)
 private val FanSlotOffsetXDp = listOf(-82f, -41f, 0f, 41f, 82f)
@@ -492,105 +507,237 @@ private fun HeroCard(
     onSecondaryAction: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val isTablet = LocalAppDeviceClass.current == AppDeviceClass.Tablet
     ShapedPanel(
         onClick = onCardClick,
-        modifier = modifier,
+        modifier =
+            modifier.then(
+                if (isTablet && onCardClick != null) {
+                    Modifier.semantics { contentDescription = openDescription }
+                } else {
+                    Modifier
+                },
+            ),
         shape = HeroCardShape,
         color = containerColor,
         contentColor = contentColor,
     ) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val horizontalPadding = if (compact) 8.dp else 16.dp
-            val verticalPadding = if (compact) 12.dp else 16.dp
-            val stackActions = maxWidth - horizontalPadding * 2 < HeroRowMinWidth
-            val coverMaxWidth = if (compact) 280.dp else 300.dp
-            Column(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = horizontalPadding, vertical = verticalPadding),
-            ) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    HeroTagPill(label = label, icon = labelIcon, contentColor = contentColor)
-                    Spacer(Modifier.weight(1f))
-                    FilledTonalIconButton(
-                        onClick = onOpen,
-                        enabled = openEnabled,
-                        shape = CircleShape,
-                        colors =
-                            IconButtonDefaults.filledTonalIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
-                                contentColor = contentColor,
-                                disabledContainerColor = contentColor.copy(alpha = 0.06f),
-                                disabledContentColor = contentColor.copy(alpha = 0.38f),
-                            ),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                            contentDescription = openDescription,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.headlineSmallEmphasized,
-                    color = contentColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
-                FannedCoverDeck(
-                    covers = covers,
+            if (!isTablet) {
+                // Phone keeps the original card: the tag-row arrow action opens the playlist.
+                val horizontalPadding = if (compact) 8.dp else 16.dp
+                val verticalPadding = if (compact) 12.dp else 16.dp
+                val stackActions = maxWidth - horizontalPadding * 2 < HeroRowMinWidth
+                val coverMaxWidth = if (compact) 280.dp else 300.dp
+                Column(
                     modifier =
                         Modifier
-                            .align(Alignment.CenterHorizontally)
-                            .widthIn(max = coverMaxWidth)
-                            .fillMaxWidth(),
-                )
-                Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
-                if (stackActions) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        HeroPrimaryButton(
-                            label = primaryLabel,
-                            icon = primaryIcon,
-                            enabled = primaryEnabled,
-                            onClick = onPrimaryAction,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        HeroSecondaryButton(
-                            icon = secondaryIcon,
-                            contentDescription = secondaryDescription,
-                            enabled = secondaryEnabled,
-                            contentColor = contentColor,
-                            onClick = onSecondaryAction,
-                            modifier = Modifier.align(Alignment.CenterHorizontally),
-                        )
+                            .fillMaxWidth()
+                            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+                ) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        HeroTagPill(label = label, icon = labelIcon, contentColor = contentColor)
+                        Spacer(Modifier.weight(1f))
+                        FilledTonalIconButton(
+                            onClick = onOpen,
+                            enabled = openEnabled,
+                            shape = CircleShape,
+                            colors =
+                                IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                                    contentColor = contentColor,
+                                    disabledContainerColor = contentColor.copy(alpha = 0.06f),
+                                    disabledContentColor = contentColor.copy(alpha = 0.38f),
+                                ),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = openDescription,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                     }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(HeroActionSpacing),
-                    ) {
-                        HeroPrimaryButton(
-                            label = primaryLabel,
-                            icon = primaryIcon,
-                            enabled = primaryEnabled,
-                            onClick = onPrimaryAction,
-                            modifier = Modifier.weight(1f),
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.headlineSmallEmphasized,
+                        color = contentColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
+                    FannedCoverDeck(
+                        covers = covers,
+                        modifier =
+                            Modifier
+                                .align(Alignment.CenterHorizontally)
+                                .widthIn(max = coverMaxWidth)
+                                .fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
+                    if (stackActions) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            HeroPrimaryButton(
+                                label = primaryLabel,
+                                icon = primaryIcon,
+                                enabled = primaryEnabled,
+                                onClick = onPrimaryAction,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            HeroSecondaryButton(
+                                icon = secondaryIcon,
+                                contentDescription = secondaryDescription,
+                                enabled = secondaryEnabled,
+                                contentColor = contentColor,
+                                onClick = onSecondaryAction,
+                                modifier = Modifier.align(Alignment.CenterHorizontally),
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(HeroActionSpacing),
+                        ) {
+                            HeroPrimaryButton(
+                                label = primaryLabel,
+                                icon = primaryIcon,
+                                enabled = primaryEnabled,
+                                onClick = onPrimaryAction,
+                                modifier = Modifier.weight(1f),
+                            )
+                            HeroSecondaryButton(
+                                icon = secondaryIcon,
+                                contentDescription = secondaryDescription,
+                                enabled = secondaryEnabled,
+                                contentColor = contentColor,
+                                onClick = onSecondaryAction,
+                            )
+                        }
+                    }
+                }
+            } else if (maxWidth >= HeroWideBreakpoint) {
+                // Tablet: copy + actions on the left, the fanned cover deck on the right, so the
+                // hero reads as a wide banner instead of a stretched phone card.
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 28.dp, vertical = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(28.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        HeroTagPill(label = label, icon = labelIcon, contentColor = contentColor)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.headlineSmallEmphasized,
+                            color = contentColor,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        HeroSecondaryButton(
-                            icon = secondaryIcon,
-                            contentDescription = secondaryDescription,
-                            enabled = secondaryEnabled,
-                            contentColor = contentColor,
-                            onClick = onSecondaryAction,
-                        )
+                        Spacer(Modifier.height(18.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(HeroActionSpacing),
+                        ) {
+                            HeroPrimaryButton(
+                                label = primaryLabel,
+                                icon = primaryIcon,
+                                enabled = primaryEnabled,
+                                onClick = onPrimaryAction,
+                                modifier = Modifier.widthIn(min = 220.dp, max = 320.dp),
+                            )
+                            HeroSecondaryButton(
+                                icon = secondaryIcon,
+                                contentDescription = secondaryDescription,
+                                enabled = secondaryEnabled,
+                                contentColor = contentColor,
+                                onClick = onSecondaryAction,
+                            )
+                        }
+                    }
+                    FannedCoverDeck(
+                        covers = covers,
+                        modifier = Modifier.width(HeroWideDeckWidth),
+                    )
+                }
+            } else {
+                val horizontalPadding = if (compact) 8.dp else 16.dp
+                val verticalPadding = if (compact) 12.dp else 16.dp
+                val stackActions = maxWidth - horizontalPadding * 2 < HeroRowMinWidth
+                val coverMaxWidth = if (compact) 280.dp else 300.dp
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+                ) {
+                    HeroTagPill(label = label, icon = labelIcon, contentColor = contentColor)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.headlineSmallEmphasized,
+                        color = contentColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
+                    FannedCoverDeck(
+                        covers = covers,
+                        modifier =
+                            Modifier
+                                .align(Alignment.CenterHorizontally)
+                                .widthIn(max = coverMaxWidth)
+                                .fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
+                    if (stackActions) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            HeroPrimaryButton(
+                                label = primaryLabel,
+                                icon = primaryIcon,
+                                enabled = primaryEnabled,
+                                onClick = onPrimaryAction,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            HeroSecondaryButton(
+                                icon = secondaryIcon,
+                                contentDescription = secondaryDescription,
+                                enabled = secondaryEnabled,
+                                contentColor = contentColor,
+                                onClick = onSecondaryAction,
+                                modifier = Modifier.align(Alignment.CenterHorizontally),
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(HeroActionSpacing),
+                        ) {
+                            HeroPrimaryButton(
+                                label = primaryLabel,
+                                icon = primaryIcon,
+                                enabled = primaryEnabled,
+                                onClick = onPrimaryAction,
+                                modifier = Modifier.weight(1f),
+                            )
+                            HeroSecondaryButton(
+                                icon = secondaryIcon,
+                                contentDescription = secondaryDescription,
+                                enabled = secondaryEnabled,
+                                contentColor = contentColor,
+                                onClick = onSecondaryAction,
+                            )
+                        }
                     }
                 }
             }

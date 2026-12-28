@@ -26,7 +26,9 @@ import androidx.compose.ui.unit.sp
 import com.asmusic.expressive.ui.AppController
 import com.asmusic.expressive.ui.R
 import com.asmusic.expressive.ui.components.DetailTopBar
-import com.asmusic.expressive.ui.design.LocalBottomOverlayInset
+import com.asmusic.expressive.ui.design.WideFormContentMaxWidth
+import com.asmusic.expressive.ui.design.expressiveBottomContentPadding
+import com.asmusic.expressive.ui.design.wideCentered
 
 private const val EXPLAYER_NAME = "Explayer"
 private const val EXPLAYER_FEATURE_SUMMARY =
@@ -46,9 +48,10 @@ fun AboutScreen(controller: AppController) {
         Column(
             modifier =
                 Modifier
+                    .wideCentered(WideFormContentMaxWidth)
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(bottom = 112.dp + LocalBottomOverlayInset.current),
+                    .padding(bottom = expressiveBottomContentPadding(112.dp)),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.height(12.dp))

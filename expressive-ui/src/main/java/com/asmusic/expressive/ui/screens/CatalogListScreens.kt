@@ -40,7 +40,7 @@ import com.asmusic.expressive.ui.components.ErrorBlock
 import com.asmusic.expressive.ui.components.LoadingBlock
 import com.asmusic.expressive.ui.components.PlaylistCard
 import com.asmusic.expressive.ui.design.AppSpacing
-import com.asmusic.expressive.ui.design.LocalBottomOverlayInset
+import com.asmusic.expressive.ui.design.expressiveBottomContentPadding
 import com.asmusic.expressive.ui.design.responsiveGridColumns
 import com.asmusic.expressive.ui.port.PlaylistUi
 import kotlinx.coroutines.CancellationException
@@ -300,7 +300,7 @@ private fun CatalogListScaffold(
             val columns = responsiveGridColumns(maxWidth)
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = AppSpacing.xs, bottom = 140.dp + LocalBottomOverlayInset.current),
+                contentPadding = PaddingValues(top = AppSpacing.xs, bottom = expressiveBottomContentPadding(140.dp)),
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.sm),
             ) {
                 item(key = "subtitle") {

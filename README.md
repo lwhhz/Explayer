@@ -4,13 +4,14 @@
 
 # Explayer
 
-基于 **Material 3 Expressive** 的 Android 音乐播放器。项目由 ASMusic Expressive 更名而来，当前正式版本 `1.4.15`（versionCode 115，应用 ID `com.explayer.app`，minSdk 24，仅 arm64-v8a）；包含本地音乐目录浏览、内嵌标签读取与 Lyrico 外部标签编辑、多源逐字歌词、播放页音频规格标签与 Signal Path、评论列表、底栏落体过渡与沉浸式动态流光歌词；已移除歌曲分享功能、普通歌词逐字高亮与沉浸歌词静态封面背景。
+基于 **Material 3 Expressive** 的 Android 音乐播放器。项目由 ASMusic Expressive 更名而来，当前正式版本 `1.4.16`（versionCode 116，应用 ID `com.explayer.app`，minSdk 24，仅 arm64-v8a）；包含本地音乐目录浏览、内嵌标签读取与 Lyrico 外部标签编辑、多源逐字歌词、播放页音频规格标签与 Signal Path、评论列表、底栏落体过渡与沉浸式动态流光歌词；手机与平板使用相互独立的前端壳层与布局，平板适配宽屏 NavigationRail、侧栏播放 / 歌词与悬浮大圆角播放器；已移除歌曲分享功能、普通歌词逐字高亮与沉浸歌词静态封面背景。
 
 > 下载正式版：[Releases · lwhhz/Explayer](https://github.com/lwhhz/Explayer/releases/latest)
 
 ## 特性
 
 - 全面的 Material 3 Expressive 界面：动态取色、封面配色、MaterialShapes 形状与官方形变动效
+- 独立平板宽屏前端：NavigationRail、侧栏播放页与歌词、无背景悬浮全宽大圆角迷你播放器及弹性显隐；手机端独立壳层并锁定竖屏，互不影响
 - 首页、发现、播放页、歌词、歌单、歌手/专辑、本地与下载管理等完整音乐体验
 - 网易云音乐账号与接口、多平台歌曲来源、逐字歌词、音频缓存与音源脚本
 - QQ / 酷狗歌曲播放与下载仅由第三方 JS 音源解析音频，不向官方接口请求音频流

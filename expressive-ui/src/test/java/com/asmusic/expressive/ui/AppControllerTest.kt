@@ -140,6 +140,33 @@ class AppControllerTest {
     }
 
     @Test
+    fun backClosesExpandedPlayerByDefaultOnPhone() {
+        controller.playAll(seed.tracks)
+        controller.openPlayer()
+        assertTrue(controller.state.value.playerExpanded)
+        controller.back()
+        assertFalse(controller.state.value.playerExpanded)
+    }
+
+    @Test
+    fun backDoesNotCloseExpandedPlayerOnTablet() {
+        val tabletController =
+            AppController(
+                ports = fakePorts(seed),
+                scope = CoroutineScope(Dispatchers.Unconfined),
+                keepPlayerOpenOnBack = true,
+            )
+        tabletController.playAll(seed.tracks)
+        tabletController.openPlayer()
+        tabletController.push(AppRoute.Settings)
+        tabletController.back()
+        assertEquals(emptyList<AppRoute>(), tabletController.state.value.backStack)
+        assertTrue(tabletController.state.value.playerExpanded)
+        tabletController.back()
+        assertTrue(tabletController.state.value.playerExpanded)
+    }
+
+    @Test
     fun selectingTabDoesNotCloseExpandedPlayer() {
         controller.playAll(seed.tracks)
         controller.openPlayer()

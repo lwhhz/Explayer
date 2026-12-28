@@ -21,6 +21,7 @@ import com.asmusic.expressive.ui.port.fakePorts
 import com.asmusic.expressive.ui.screens.homeAlbumPreview
 import com.asmusic.expressive.ui.screens.homeChartPreview
 import com.asmusic.expressive.ui.screens.homeHotPreview
+import com.asmusic.expressive.ui.screens.homePreviewLimitFor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -50,6 +51,22 @@ class CatalogPagesRobolectricTest {
         assertEquals(listOf("album:1", "album:2", "album:3", "album:4"), today.homeAlbumPreview().map { it.stableKey })
         assertEquals(4, today.homeChartPreview().size)
         assertEquals(listOf("chart:1", "chart:2", "chart:3", "chart:4"), today.homeChartPreview().map { it.stableKey })
+    }
+
+    @Test
+    fun homePreviewLimitFillsTwoRowsOnWideGrids() {
+        val hot = (1..12).map { hotPlaylist(it) }
+        val albums = (1..12).map { album(it) }
+        val charts = (1..12).map { chart(it) }
+        val today = TodayUi(hotPlaylists = hot, newAlbums = albums, charts = charts)
+
+        assertEquals(4, homePreviewLimitFor(2))
+        assertEquals(6, homePreviewLimitFor(3))
+        assertEquals(8, homePreviewLimitFor(4))
+        assertEquals(10, homePreviewLimitFor(5))
+        assertEquals(10, today.homeHotPreview(homePreviewLimitFor(5)).size)
+        assertEquals(10, today.homeAlbumPreview(homePreviewLimitFor(5)).size)
+        assertEquals(10, today.homeChartPreview(homePreviewLimitFor(5)).size)
     }
 
     @Test

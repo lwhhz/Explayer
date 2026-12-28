@@ -239,58 +239,10 @@ private fun PlayerScreenContent(
     var shapePickerOpen by remember(track.key) { mutableStateOf(false) }
     var commentsOpen by remember(track.key) { mutableStateOf(false) }
     var audioInfoOpen by remember { mutableStateOf(false) }
-    var sidePanelBackProgress by remember { mutableFloatStateOf(0f) }
     val reduceMotion = LocalReduceMotion.current
-    // Swipe down from the top bar to collapse the player, matching the bottom-dock swipe-up open.
-    val dismissScope = rememberCoroutineScope()
-    val density = LocalDensity.current
-    val dismissThresholdPx = with(density) { 88.dp.toPx() }
-    val maxDismissPx = dismissThresholdPx * 2.4f
-    val dismissOffset = remember { Animatable(0f) }
-    var dismissDrag by remember { mutableFloatStateOf(0f) }
-    val dismissDragModifier =
-        Modifier.pointerInput(dismissThresholdPx, reduceMotion) {
-            detectVerticalDragGestures(
-                onVerticalDrag = { change, dragAmount ->
-                    val next = (dismissDrag + dragAmount).coerceIn(0f, maxDismissPx)
-                    if (next > 0f) {
-                        change.consume()
-                        dismissDrag = next
-                    }
-                },
-                onDragEnd = {
-                    if (dismissDrag > dismissThresholdPx) {
-                        dismissDrag = 0f
-                        controller.closePlayer()
-                    } else {
-                        dismissScope.launch {
-                            dismissOffset.snapTo(dismissDrag)
-                            dismissDrag = 0f
-                            if (reduceMotion) {
-                                dismissOffset.snapTo(0f)
-                            } else {
-                                dismissOffset.animateTo(0f, spring(dampingRatio = 0.86f, stiffness = 560f))
-                            }
-                        }
-                    }
-                },
-                onDragCancel = {
-                    dismissScope.launch {
-                        dismissOffset.snapTo(dismissDrag)
-                        dismissDrag = 0f
-                        if (reduceMotion) {
-                            dismissOffset.snapTo(0f)
-                        } else {
-                            dismissOffset.animateTo(0f, spring(dampingRatio = 0.86f, stiffness = 560f))
-                        }
-                    }
-                },
-            )
-        }
-
     val overlayBlocksPlayerBack = lyricsOpen || state.queueExpanded || commentsOpen || shapePickerOpen
     // Report the exit intention before the navigation state flips so top-level overlays can react
-    // at the exact moment the collapse arrow or system back is triggered.
+    // at the exact moment the collapse arrow is triggered.
     val requestPlayerCollapse: () -> Unit = {
         sheet?.markExitIntent()
         controller.closePlayer()
@@ -372,47 +324,6 @@ private fun PlayerScreenContent(
                 throw cancel
             }
         }
-    } else {
-        PredictiveBackHandler(
-            enabled =
-                state.playerExpanded &&
-                    !overlayBlocksPlayerBack &&
-                    !(dockSidePanel && state.queueExpanded),
-        ) { events ->
-            try {
-                events.collect { event ->
-                    sidePanelBackProgress = event.progress.coerceIn(0f, 1f)
-                }
-                controller.closePlayer()
-            } catch (cancel: CancellationException) {
-                sidePanelBackProgress = 0f
-                throw cancel
-            }
-        }
-        if (dockSidePanel && state.queueExpanded) {
-            PredictiveBackHandler(enabled = true) { events ->
-                try {
-                    events.collect { event ->
-                        sidePanelBackProgress = event.progress.coerceIn(0f, 1f)
-                    }
-                    sidePanelBackProgress = 0f
-                    controller.setQueueExpanded(false)
-                } catch (cancel: CancellationException) {
-                    sidePanelBackProgress = 0f
-                    throw cancel
-                }
-            }
-        }
-    }
-
-    // Docked side panels swap to the queue as a secondary view instead of covering the app with a sheet.
-    if (dockSidePanel && state.queueExpanded) {
-        QueuePanel(
-            controller = controller,
-            state = state,
-            onBack = { controller.setQueueExpanded(false) },
-        )
-        return
     }
 
     val palette = rememberPalette(track.coverUrl, controller.ports.artwork)
@@ -512,17 +423,7 @@ private fun PlayerScreenContent(
                 .fillMaxSize()
                 .then(if (lyricsOpen) Modifier.clearAndSetSemantics {} else Modifier)
                 .then(sharedSheetDragModifier)
-                .graphicsLayer {
-                    if (sheet == null) {
-                        val pull = dismissDrag + dismissOffset.value
-                        translationX = if (dockSidePanel) size.width * sidePanelBackProgress else 0f
-                        translationY = pull
-                        alpha = 1f - (pull / (dismissThresholdPx * 6f)).coerceIn(0f, 0.16f)
-                    } else {
-                        translationY = 0f
-                        alpha = 1f
-                    }
-                }.background(MaterialTheme.colorScheme.surface),
+                .background(MaterialTheme.colorScheme.surface),
         ) {
             // Cover tint is scoped to the player only; other surfaces stay on the theme scheme.
             Box(
@@ -574,7 +475,6 @@ private fun PlayerScreenContent(
                                 onOpenShapePicker = { shapePickerOpen = true },
                                 onAddToPlaylist = { controller.openAddToPlaylist(track) },
                                 onCollapse = requestPlayerCollapse,
-                                dragHandleModifier = if (sheet == null) dismissDragModifier else Modifier,
                                 modifier = Modifier.padding(horizontal = 12.dp),
                             )
                             Spacer(Modifier.height(14.dp))
@@ -626,7 +526,6 @@ private fun PlayerScreenContent(
                             onOpenShapePicker = { shapePickerOpen = true },
                             onAddToPlaylist = { controller.openAddToPlaylist(track) },
                             onCollapse = requestPlayerCollapse,
-                            dragHandleModifier = if (sheet == null) dismissDragModifier else Modifier,
                             modifier = Modifier.padding(horizontal = 12.dp),
                         )
                         // The cover ripple draws past the artwork bounds; keep the artwork/stage
@@ -754,6 +653,7 @@ private fun PlayerScreenContent(
                 controller = controller,
                 onClose = requestClose,
                 modifier = Modifier.fillMaxSize(),
+                sidePanel = dockSidePanel,
             )
         }
     }
@@ -980,27 +880,6 @@ internal fun ExpressiveSeekBar(
     }
 }
 
-@Composable
-private fun QueuePanel(
-    controller: AppController,
-    state: AppUiState,
-    onBack: () -> Unit,
-) {
-    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-        QueueContent(
-            controller = controller,
-            state = state,
-            onBack = onBack,
-            fillHeight = true,
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .expressiveSafeDrawingPadding()
-                    .padding(horizontal = AppSpacing.md, vertical = AppSpacing.xs),
-        )
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun QueueBottomSheet(
@@ -1027,8 +906,6 @@ private fun QueueContent(
     controller: AppController,
     state: AppUiState,
     modifier: Modifier = Modifier,
-    fillHeight: Boolean = false,
-    onBack: (() -> Unit)? = null,
 ) {
     val queue = state.player.queue
     var draggingKey by remember { mutableStateOf<String?>(null) }
@@ -1079,11 +956,6 @@ private fun QueueContent(
             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (onBack != null) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "关闭播放队列")
-                }
-            }
             Column(Modifier.weight(1f)) {
                 Text("播放队列", style = MaterialTheme.typography.titleLargeEmphasized)
                 Text(
@@ -1097,16 +969,14 @@ private fun QueueContent(
         LazyColumn(
             state = listState,
             modifier =
-                if (fillHeight) {
-                    Modifier.fillMaxWidth().weight(1f)
-                } else {
-                    Modifier.fillMaxWidth().heightIn(max = 480.dp)
-                }.onGloballyPositioned { coordinates ->
-                    val top = coordinates.positionInWindow().y
-                    listTop = top
-                    listBottom = top + coordinates.size.height
-                },
-            contentPadding = if (fillHeight) PaddingValues(bottom = 24.dp) else PaddingValues(0.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 480.dp)
+                    .onGloballyPositioned { coordinates ->
+                        val top = coordinates.positionInWindow().y
+                        listTop = top
+                        listBottom = top + coordinates.size.height
+                    },
         ) {
             itemsIndexed(queue, key = { index, _ -> stableKeys.getOrElse(index) { "queue-$index" } }) { index, track ->
                 val current = index == state.player.queueIndex
@@ -1162,8 +1032,9 @@ private fun QueueContent(
                                         .size(36.dp)
                                         .onGloballyPositioned { coordinates ->
                                             handleTop = coordinates.positionInWindow().y
-                                        }.semantics { contentDescription = "拖动《${track.title}》调整顺序" }
-                                        .pointerInput(track.key, queue.size) {
+                                        }.semantics {
+                                            contentDescription = "拖动《${track.title}》调整顺序"
+                                        }.pointerInput(track.key, queue.size) {
                                             awaitEachGesture {
                                                 val down = awaitFirstDown(requireUnconsumed = false)
                                                 // Claim the pointer before the queue LazyColumn can scroll.

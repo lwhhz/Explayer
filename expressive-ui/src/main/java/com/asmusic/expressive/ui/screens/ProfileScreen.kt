@@ -48,8 +48,8 @@ import com.asmusic.expressive.ui.components.ShapedPanel
 import com.asmusic.expressive.ui.design.AppSpacing
 import com.asmusic.expressive.ui.design.ExpressiveShapes
 import com.asmusic.expressive.ui.design.LocalAppEntryEpoch
-import com.asmusic.expressive.ui.design.LocalBottomOverlayInset
 import com.asmusic.expressive.ui.design.LocalReduceMotion
+import com.asmusic.expressive.ui.design.expressiveBottomContentPadding
 import com.asmusic.expressive.ui.design.rememberMorphingRandomChipShape
 import com.asmusic.expressive.ui.design.toExpressiveShape
 import com.asmusic.expressive.ui.port.AccountsPort
@@ -94,7 +94,7 @@ fun ProfileScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = AppSpacing.xs, bottom = 116.dp + LocalBottomOverlayInset.current),
+        contentPadding = PaddingValues(top = AppSpacing.xs, bottom = expressiveBottomContentPadding(116.dp)),
         verticalArrangement = Arrangement.spacedBy(AppSpacing.md),
     ) {
         item(key = "header") {

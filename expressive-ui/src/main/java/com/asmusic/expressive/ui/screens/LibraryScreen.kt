@@ -30,8 +30,8 @@ import com.asmusic.expressive.ui.components.PageHeaderAction
 import com.asmusic.expressive.ui.components.PageTitle
 import com.asmusic.expressive.ui.design.AppSpacing
 import com.asmusic.expressive.ui.design.LocalAppEntryEpoch
-import com.asmusic.expressive.ui.design.LocalBottomOverlayInset
 import com.asmusic.expressive.ui.design.LocalReduceMotion
+import com.asmusic.expressive.ui.design.expressiveBottomContentPadding
 import com.asmusic.expressive.ui.design.rememberMorphingRandomChipPair
 import com.asmusic.expressive.ui.design.responsiveGridColumns
 import com.asmusic.expressive.ui.port.LibraryPort
@@ -88,7 +88,7 @@ fun LibraryScreen(
         val columns = responsiveGridColumns(maxWidth)
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = AppSpacing.xs, bottom = 116.dp + LocalBottomOverlayInset.current),
+            contentPadding = PaddingValues(top = AppSpacing.xs, bottom = expressiveBottomContentPadding(116.dp)),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.sm),
         ) {
             item(key = "header") {

@@ -40,7 +40,9 @@ import com.asmusic.expressive.ui.components.ShapedPanel
 import com.asmusic.expressive.ui.components.TrackRow
 import com.asmusic.expressive.ui.design.AppSpacing
 import com.asmusic.expressive.ui.design.ExpressiveShapes
+import com.asmusic.expressive.ui.design.WideListContentMaxWidth
 import com.asmusic.expressive.ui.design.toExpressiveShape
+import com.asmusic.expressive.ui.design.wideCentered
 import com.asmusic.expressive.ui.port.PlaylistUi
 import com.asmusic.expressive.ui.registry.BadgeSpec
 import com.asmusic.expressive.ui.registry.LibrarySectionRegistry
@@ -130,6 +132,7 @@ private fun LazyListScope.recentSection(scope: LibrarySectionScope) {
             val current = state.player.current?.key == track.key
             TrackRow(
                 track = track,
+                modifier = Modifier.wideCentered(WideListContentMaxWidth),
                 isCurrent = current,
                 isPlaying = current && state.player.isPlaying,
                 onClick = { controller.playFrom(data.recent, track) },
@@ -214,6 +217,7 @@ private fun LazyListScope.downloadsSection(scope: LibrarySectionScope) {
         val current = state.player.current?.key == track.key
         TrackRow(
             track = track,
+            modifier = Modifier.wideCentered(WideListContentMaxWidth),
             isCurrent = current,
             isPlaying = current && state.player.isPlaying,
             onClick = { controller.playFrom(data.downloaded, track) },
@@ -289,7 +293,9 @@ private fun LikedCard(
 ) {
     ShapedPanel(
         onClick = onClick,
-        modifier = Modifier.padding(horizontal = AppSpacing.md).widthIn(max = 640.dp).fillMaxWidth(),
+        // Spans the full grid width so its edges align with the playlist card grid below;
+        // phones are narrower than the old 640dp cap so their layout is unchanged.
+        modifier = Modifier.padding(horizontal = AppSpacing.md).fillMaxWidth(),
         shape = ExpressiveShapes.container("liked-card"),
         color = MaterialTheme.colorScheme.secondaryContainer,
         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,

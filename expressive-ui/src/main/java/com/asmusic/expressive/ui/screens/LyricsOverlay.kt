@@ -186,6 +186,7 @@ internal fun LyricsPage(
     controller: AppController,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    sidePanel: Boolean = false,
 ) {
     val prefs = state.preferences
     val player = state.player
@@ -198,25 +199,27 @@ internal fun LyricsPage(
     val immersive = prefs.lyricsImmersive
     val listState = rememberLazyListState()
     // Immersive mode hides the status bar while the navigation bar / gesture pill stays visible,
-// so live insets keep the gradient top bar and monochrome transport controls clear of the
-// cutout and gesture area; fall back to common phone heights while insets are settling.
+    // so live insets keep the gradient top bar and monochrome transport controls clear of the
+    // cutout and gesture area; fall back to common phone heights while insets are settling.
+    // Inside the tablet side panel the lyrics are only panel content: the shell already applied
+    // safe-drawing padding and the global status bar must stay visible for the rest of the app.
     val density = LocalDensity.current
     val liveTopInset = WindowInsets.statusBars.getTop(density)
     val liveBottomInset = WindowInsets.navigationBars.getBottom(density)
     val immersiveTopInset =
-        remember {
-            if (liveTopInset > 0) {
-                with(density) { liveTopInset.toDp() }
-            } else {
-                36.dp
+        remember(sidePanel) {
+            when {
+                sidePanel -> 4.dp
+                liveTopInset > 0 -> with(density) { liveTopInset.toDp() }
+                else -> 36.dp
             }
         }
     val immersiveBottomInset =
-        remember {
-            if (liveBottomInset > 0) {
-                with(density) { liveBottomInset.toDp() }
-            } else {
-                20.dp
+        remember(sidePanel) {
+            when {
+                sidePanel -> 8.dp
+                liveBottomInset > 0 -> with(density) { liveBottomInset.toDp() }
+                else -> 20.dp
             }
         }
 
@@ -249,6 +252,7 @@ internal fun LyricsPage(
             onRetry = controller::refresh,
             topInset = immersiveTopInset,
             bottomInset = immersiveBottomInset,
+            sidePanel = sidePanel,
             modifier = modifier,
         )
     } else {
@@ -272,6 +276,7 @@ internal fun LyricsPage(
             onTogglePlay = controller::togglePlay,
             onNext = controller::next,
             onRetry = controller::refresh,
+            applySafeDrawingPadding = !sidePanel,
             modifier = modifier,
         )
     }
@@ -298,10 +303,15 @@ private fun NormalLyricsLayout(
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
     onRetry: () -> Unit,
+    applySafeDrawingPadding: Boolean,
     modifier: Modifier = Modifier,
 ) {
     Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.fillMaxSize().expressiveSafeDrawingPadding()) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .then(if (applySafeDrawingPadding) Modifier.expressiveSafeDrawingPadding() else Modifier),
+        ) {
             LyricsTopBar(
                 track = track,
                 immersive = false,
@@ -361,6 +371,7 @@ private fun ImmersiveLyricsLayout(
     onRetry: () -> Unit,
     topInset: androidx.compose.ui.unit.Dp,
     bottomInset: androidx.compose.ui.unit.Dp,
+    sidePanel: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
@@ -377,11 +388,30 @@ private fun ImmersiveLyricsLayout(
                 lines = renderedLines,
                 positionMs = positionMs,
                 playing = playing,
-                fontSizeSp = (lyricFont * 1.45f).coerceIn(24f, 56f),
+                // The side panel is much narrower than a phone screen: keep the active line
+                // readable inside the panel instead of letting it wrap onto three or four rows.
+                fontSizeSp =
+                    if (sidePanel) {
+                        (lyricFont * 1.18f).coerceIn(20f, 42f)
+                    } else {
+                        (lyricFont * 1.45f).coerceIn(24f, 56f)
+                    },
                 maskProfanity = false,
                 resumeDelaySec = 1.5f,
                 onSeek = onSeekMs,
-                modifier = Modifier.fillMaxSize(),
+                // Only a full-screen lyrics page may hide the global status bar; in the side panel
+                // the rest of the window (rail + page) must keep its system-bar layout.
+                hideSystemStatusBar = !sidePanel,
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .then(
+                            // In the side panel the gradient chrome is opaque enough to hide the
+                            // fluid art, so the lyric surface sits between the top bar and the
+                            // transport controls and never collides with them (the phone layout
+                            // keeps the lyrics running under the gradient edges).
+                            if (sidePanel) Modifier.padding(top = 64.dp, bottom = 176.dp) else Modifier,
+                        ),
             )
         } else {
             ImmersiveLyricsFallback(

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,6 +33,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -99,7 +101,9 @@ import com.asmusic.expressive.ui.AppController
 import com.asmusic.expressive.ui.AppRoute
 import com.asmusic.expressive.ui.AppUiState
 import com.asmusic.expressive.ui.components.CoverArt
+import com.asmusic.expressive.ui.design.AppDeviceClass
 import com.asmusic.expressive.ui.design.ExpressiveShapes
+import com.asmusic.expressive.ui.design.LocalAppDeviceClass
 import com.asmusic.expressive.ui.design.LocalPlaylistCoverShapeIds
 import com.asmusic.expressive.ui.design.LocalReduceMotion
 import com.asmusic.expressive.ui.design.toExpressiveShape
@@ -111,6 +115,18 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 private val HeartPageShape = RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)
+private val HeartCardShape = RoundedCornerShape(32.dp)
+
+/**
+ * Tablet: heart mode drops as a small floating card whose right edge rests just left of the two
+ * top-right page header actions and whose top stays close to the content top edge.
+ */
+internal val HeartTabletPageWidth = 420.dp
+internal val HeartTabletPageHeight = 560.dp
+internal val HeartTabletPageTopMargin = 16.dp
+
+/** Two 48dp header action slots + 16dp page end padding + 8dp breathing gap. */
+internal val HeartTabletPageEndMargin = 120.dp
 private val HeartCoverCornerRadius = 24.dp
 private val HeartCoverShape = RoundedCornerShape(HeartCoverCornerRadius)
 private val HeartVinylCoverSize = 108.dp
@@ -163,6 +179,12 @@ private val QuickHeroSpacing = 8.dp
 private val QuickHeroSmallWidth = 56.dp
 private val QuickHeroMaxLargeWidth = 360.dp
 private val QuickHeroMinLargeWidth = 120.dp
+
+/** Tablet: the heart-mode page content stays a readable centered column instead of stretching. */
+private val HeartPageMaxContentWidth = 640.dp
+
+/** Tablet hero cover size: the phone-sized 108dp sleeve looked lost on a 12-inch canvas. */
+private val HeartVinylCoverSizeTablet = 148.dp
 
 /**
  * One selectable module ("hero") shown in the quick page hero strip. The heart-mode page is
@@ -219,12 +241,18 @@ internal fun QuickHeroStrip(
         }
     }
     BoxWithConstraints(modifier = modifier.fillMaxWidth().testTag(QUICK_HERO_STRIP_TEST_TAG)) {
+        val isTablet = LocalAppDeviceClass.current == AppDeviceClass.Tablet
         val availableWidth = (maxWidth - QuickHeroHorizontalPadding * 2).coerceAtLeast(QuickHeroMinLargeWidth)
         // A following small item exists when another hero or the add-module tile follows the selection.
         val hasFollowingSmallItem = heroes.size > 1 || onAdd != null
         val largeWidth =
             if (hasFollowingSmallItem) {
-                (availableWidth - QuickHeroSpacing - QuickHeroSmallWidth).coerceAtLeast(QuickHeroMinLargeWidth)
+                val naturalWidth =
+                    (availableWidth - QuickHeroSpacing - QuickHeroSmallWidth)
+                        .coerceAtLeast(QuickHeroMinLargeWidth)
+                // Tablet: the large hero never grows past the carousel max width even when the
+                // following small item leaves more room. Phone keeps its original width rule.
+                if (isTablet) naturalWidth.coerceAtMost(QuickHeroMaxLargeWidth) else naturalWidth
             } else {
                 availableWidth.coerceAtMost(QuickHeroMaxLargeWidth)
             }
@@ -421,12 +449,14 @@ internal fun HeartModePageOverlay(
     bottomInset: Dp = 0.dp,
     startPreviewProgress: Float = 0f,
     initialVelocityDp: Float = 0f,
+    card: Boolean = false,
 ) {
     val density = LocalDensity.current
     val reduceMotion = LocalReduceMotion.current
     val currentOnCloseFinished = rememberUpdatedState(onCloseFinished)
     BoxWithConstraints(modifier.fillMaxSize().clipToBounds()) {
-        val pageHeight = heartModePageHeight(maxHeight, bottomInset)
+        val pageHeight = if (card) HeartTabletPageHeight else heartModePageHeight(maxHeight, bottomInset)
+        val pageShape = if (card) HeartCardShape else HeartPageShape
         val startPeek = heartModePeekDp(pageHeight, startPreviewProgress)
         val startOffsetPx = with(density) { (-pageHeight + startPeek).toPx() }
         val pageHeightPx = with(density) { pageHeight.toPx() }
@@ -504,22 +534,30 @@ internal fun HeartModePageOverlay(
             )
             currentOnCloseFinished.value()
         }
+        val placementModifier =
+            if (card) {
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = HeartTabletPageTopMargin, end = HeartTabletPageEndMargin)
+                    .width(HeartTabletPageWidth)
+            } else {
+                Modifier.fillMaxWidth()
+            }
         Surface(
             modifier =
-                Modifier
-                    .fillMaxWidth()
+                placementModifier
                     .height(pageHeight)
                     .graphicsLayer {
                         val offset = dropOffset.value
                         translationY = offset
-                        shape = HeartPageShape
+                        shape = pageShape
                         // Grow the shadow with the exposed page height so it fades in while the
                         // page falls down, instead of snapping to full strength at the top edge.
                         val visibleHeightDp = pageHeight.value + offset / densityScale
                         val reveal = (visibleHeightDp / pageHeight.value).coerceIn(0f, 1f)
                         shadowElevation = maxShadowPx * reveal
                     },
-            shape = HeartPageShape,
+            shape = pageShape,
             color = MaterialTheme.colorScheme.secondaryContainer,
             contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
         ) {
@@ -538,10 +576,12 @@ internal fun HeartModePreviewOverlay(
     peekFraction: Float,
     modifier: Modifier = Modifier,
     bottomInset: Dp = 0.dp,
+    card: Boolean = false,
 ) {
     val density = LocalDensity.current
     BoxWithConstraints(modifier.fillMaxSize().clipToBounds()) {
-        val pageHeight = heartModePageHeight(maxHeight, bottomInset)
+        val pageHeight = if (card) HeartTabletPageHeight else heartModePageHeight(maxHeight, bottomInset)
+        val pageShape = if (card) HeartCardShape else HeartPageShape
         val peek = heartModeMaxPeekDp(pageHeight) * peekFraction.coerceIn(0f, 1f)
         val offsetPx = with(density) { (-pageHeight + peek).toPx() }
         val shadowReveal = heartPageShadowReveal(pageHeight, peek)
@@ -553,10 +593,10 @@ internal fun HeartModePreviewOverlay(
                     .height(pageHeight)
                     .graphicsLayer {
                         translationY = offsetPx
-                        shape = HeartPageShape
+                        shape = pageShape
                         shadowElevation = shadowElevationPx
                     },
-            shape = HeartPageShape,
+            shape = pageShape,
             color = MaterialTheme.colorScheme.secondaryContainer,
             contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
         ) {
@@ -774,8 +814,18 @@ private fun HeartModePageContent(
             Modifier
                 .fillMaxSize()
                 .background(heartPageBackgroundBrush()),
+        contentAlignment = Alignment.TopCenter,
     ) {
-        Column(Modifier.fillMaxSize()) {
+        // On a tablet the page content is a centered column with a readable max width; the
+        // background still fills the whole page while the phone layout (narrower than the cap)
+        // keeps its original full-width layout.
+        Column(
+            modifier =
+                Modifier
+                    .widthIn(max = HeartPageMaxContentWidth)
+                    .fillMaxWidth()
+                    .fillMaxHeight(),
+        ) {
             HeartPageTopChrome(
                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                 hero = selectedHero,
@@ -937,8 +987,8 @@ private class HeartArtworkUnionShape(
 private fun HeartHeroArtwork(
     coverUrl: String?,
     modifier: Modifier = Modifier,
+    coverSize: Dp = HeartVinylCoverSize,
 ) {
-    val coverSize = HeartVinylCoverSize
     val cornerRadius = HeartCoverCornerRadius
     val halfFlatSide = coverSize / 2f - cornerRadius
     val discRadius = halfFlatSide * 3f / sqrt(8f)
@@ -1051,11 +1101,17 @@ private fun HeartHeroIdentity(
     modifier: Modifier = Modifier,
 ) {
     val contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+    val coverSize =
+        if (LocalAppDeviceClass.current == AppDeviceClass.Tablet) {
+            HeartVinylCoverSizeTablet
+        } else {
+            HeartVinylCoverSize
+        }
     Column(
         modifier = modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        HeartHeroArtwork(coverUrl = coverUrl)
+        HeartHeroArtwork(coverUrl = coverUrl, coverSize = coverSize)
         Spacer(Modifier.height(22.dp))
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
@@ -1143,13 +1199,20 @@ private fun HeartHeroActions(
         } else {
             MaterialTheme.colorScheme.onPrimary
         }
+    val actionButtonModifier =
+        if (LocalAppDeviceClass.current == AppDeviceClass.Tablet) {
+            // Pill button capped at a comfortable action width on tablet.
+            Modifier.widthIn(max = 420.dp).fillMaxWidth().heightIn(min = 56.dp)
+        } else {
+            Modifier.fillMaxWidth().heightIn(min = 56.dp)
+        }
     Box(
         modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center,
     ) {
         Button(
             onClick = onToggle,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+            modifier = actionButtonModifier,
             shape = CircleShape,
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 0.dp),
             colors =

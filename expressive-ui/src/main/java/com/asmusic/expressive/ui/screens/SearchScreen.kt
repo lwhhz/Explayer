@@ -80,9 +80,11 @@ import com.asmusic.expressive.ui.components.ShapedPanel
 import com.asmusic.expressive.ui.components.TrackRow
 import com.asmusic.expressive.ui.design.AppSpacing
 import com.asmusic.expressive.ui.design.ExpressiveShapes
-import com.asmusic.expressive.ui.design.LocalBottomOverlayInset
 import com.asmusic.expressive.ui.design.LocalReduceMotion
+import com.asmusic.expressive.ui.design.WideListContentMaxWidth
+import com.asmusic.expressive.ui.design.expressiveBottomContentPadding
 import com.asmusic.expressive.ui.design.toExpressiveShape
+import com.asmusic.expressive.ui.design.wideCentered
 import com.asmusic.expressive.ui.port.SearchUiResult
 import com.asmusic.expressive.ui.registry.LocalExpressiveRegistries
 import kotlinx.coroutines.delay
@@ -164,7 +166,10 @@ fun SearchScreen(controller: AppController) {
 
     Column(Modifier.fillMaxSize()) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
+            modifier =
+                Modifier
+                    .wideCentered(WideListContentMaxWidth)
+                    .padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = controller::back) {
@@ -196,8 +201,8 @@ fun SearchScreen(controller: AppController) {
         }
 
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = AppSpacing.sm, bottom = 112.dp + LocalBottomOverlayInset.current),
+            modifier = Modifier.wideCentered(WideListContentMaxWidth).fillMaxSize(),
+            contentPadding = PaddingValues(top = AppSpacing.sm, bottom = expressiveBottomContentPadding(112.dp)),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.sm),
         ) {
             when {

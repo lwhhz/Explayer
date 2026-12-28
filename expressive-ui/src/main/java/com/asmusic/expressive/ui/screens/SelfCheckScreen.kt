@@ -45,7 +45,9 @@ import com.asmusic.expressive.ui.components.DetailTopBar
 import com.asmusic.expressive.ui.components.ErrorBlock
 import com.asmusic.expressive.ui.components.LoadingBlock
 import com.asmusic.expressive.ui.design.AppSpacing
-import com.asmusic.expressive.ui.design.LocalBottomOverlayInset
+import com.asmusic.expressive.ui.design.WideFormContentMaxWidth
+import com.asmusic.expressive.ui.design.expressiveBottomContentPadding
+import com.asmusic.expressive.ui.design.wideCentered
 import com.asmusic.expressive.ui.port.SelfCheckRowUi
 import kotlinx.coroutines.launch
 
@@ -94,13 +96,13 @@ fun SelfCheckScreen(
                 val warnCount = currentRows.count { it.level == 1 }
                 val errorCount = currentRows.count { it.level >= 2 }
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.wideCentered(WideFormContentMaxWidth).fillMaxSize(),
                     contentPadding =
                         PaddingValues(
                             start = AppSpacing.md,
                             end = AppSpacing.md,
                             top = AppSpacing.xs,
-                            bottom = AppSpacing.xs + LocalBottomOverlayInset.current,
+                            bottom = expressiveBottomContentPadding(AppSpacing.xs),
                         ),
                     verticalArrangement = Arrangement.spacedBy(AppSpacing.sm),
                 ) {

@@ -88,9 +88,11 @@ import com.asmusic.expressive.ui.components.TrackRow
 import com.asmusic.expressive.ui.components.rememberTrackDragReorderState
 import com.asmusic.expressive.ui.design.AppSpacing
 import com.asmusic.expressive.ui.design.ExpressiveShapes
-import com.asmusic.expressive.ui.design.LocalBottomOverlayInset
+import com.asmusic.expressive.ui.design.WideListContentMaxWidth
+import com.asmusic.expressive.ui.design.expressiveBottomContentPadding
 import com.asmusic.expressive.ui.design.playlistCoverShapeFor
 import com.asmusic.expressive.ui.design.toExpressiveShape
+import com.asmusic.expressive.ui.design.wideCentered
 import com.asmusic.expressive.ui.port.ArtistUi
 import com.asmusic.expressive.ui.port.DetailUi
 import com.asmusic.expressive.ui.port.PlaylistUi
@@ -103,6 +105,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlin.math.roundToInt
+
+/**
+ * Wide detail pages keep their two-column layout (cover rail + track list) centered in a bounded
+ * frame so track rows never stretch edge to edge on a tablet.
+ */
+private val WideDetailContentMaxWidth = 1040.dp
 
 @Composable
 fun PlaylistDetailScreen(
@@ -448,7 +456,12 @@ private fun DetailBody(
                     val wideDetail = maxWidth >= 600.dp
                     val expanded = maxWidth >= 840.dp
                     if (wideDetail) {
-                        Row(Modifier.fillMaxSize()) {
+                        Row(
+                            modifier =
+                                Modifier
+                                    .wideCentered(WideDetailContentMaxWidth)
+                                    .fillMaxHeight(),
+                        ) {
                             Column(
                                 modifier =
                                     Modifier
@@ -483,7 +496,7 @@ private fun DetailBody(
                                         .weight(1f)
                                         .fillMaxHeight()
                                         .then(trackListPositionModifier),
-                                contentPadding = PaddingValues(top = AppSpacing.sm, bottom = 140.dp + LocalBottomOverlayInset.current),
+                                contentPadding = PaddingValues(top = AppSpacing.sm, bottom = expressiveBottomContentPadding(140.dp)),
                                 verticalArrangement = Arrangement.spacedBy(AppSpacing.sm),
                             ) {
                                 detailSupplementalItems(
@@ -506,7 +519,7 @@ private fun DetailBody(
                                 Modifier
                                     .fillMaxSize()
                                     .then(trackListPositionModifier),
-                            contentPadding = PaddingValues(top = AppSpacing.xs, bottom = 140.dp + LocalBottomOverlayInset.current),
+                            contentPadding = PaddingValues(top = AppSpacing.xs, bottom = expressiveBottomContentPadding(140.dp)),
                             verticalArrangement = Arrangement.spacedBy(AppSpacing.sm),
                         ) {
                             item(key = "hero") {

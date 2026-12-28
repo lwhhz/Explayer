@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.IntentSender
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -28,6 +29,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.asmusic.expressive.ui.ExpressiveApp
 import com.asmusic.expressive.ui.design.ExpressiveSafeDrawingInsets
+import com.asmusic.expressive.ui.design.TABLET_SMALLEST_WIDTH_DP
 import com.kyant.backdrop.catalog.AppHost
 import com.kyant.backdrop.catalog.MusicRuntime
 import com.kyant.backdrop.catalog.PlaybackService
@@ -253,6 +255,11 @@ class ExpressiveActivity :
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Phones (smallest width < 600dp) run the phone front end and stay locked to portrait so
+        // that layout never has to deal with landscape; tablets keep free rotation.
+        if (resources.configuration.smallestScreenWidthDp < TABLET_SMALLEST_WIDTH_DP) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
         AppHost.register(this)
         installPlatformBridge(this)
         picker =

@@ -42,8 +42,10 @@ import com.asmusic.expressive.ui.components.LoadingBlock
 import com.asmusic.expressive.ui.components.ShapedPanel
 import com.asmusic.expressive.ui.design.AppSpacing
 import com.asmusic.expressive.ui.design.ExpressiveShapes
-import com.asmusic.expressive.ui.design.LocalBottomOverlayInset
 import com.asmusic.expressive.ui.design.LocalReduceMotion
+import com.asmusic.expressive.ui.design.WideFormContentMaxWidth
+import com.asmusic.expressive.ui.design.expressiveBottomContentPadding
+import com.asmusic.expressive.ui.design.wideCentered
 import com.asmusic.expressive.ui.port.StatRowUi
 import com.asmusic.expressive.ui.port.StatsUi
 import kotlinx.coroutines.coroutineScope
@@ -91,13 +93,13 @@ private fun StatsContent(
     state: AppUiState,
 ) {
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.wideCentered(WideFormContentMaxWidth).fillMaxSize(),
         contentPadding =
             PaddingValues(
                 start = AppSpacing.md,
                 end = AppSpacing.md,
                 top = AppSpacing.sm,
-                bottom = AppSpacing.sm + LocalBottomOverlayInset.current,
+                bottom = expressiveBottomContentPadding(AppSpacing.sm),
             ),
         verticalArrangement = Arrangement.spacedBy(AppSpacing.md),
     ) {

@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.FormatShapes
@@ -86,6 +87,8 @@ import com.asmusic.expressive.ui.components.SeekCapsule
 import com.asmusic.expressive.ui.components.ShapedIconButton
 import com.asmusic.expressive.ui.components.expressivePressScale
 import com.asmusic.expressive.ui.components.playModeIcon
+import com.asmusic.expressive.ui.design.AppDeviceClass
+import com.asmusic.expressive.ui.design.LocalAppDeviceClass
 import com.asmusic.expressive.ui.design.LocalReduceMotion
 import com.asmusic.expressive.ui.design.MusicPulseState
 import com.asmusic.expressive.ui.design.rememberMorphingSkipPair
@@ -110,9 +113,15 @@ internal fun PlayerTopBar(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val collapseIcon =
+        if (LocalAppDeviceClass.current == AppDeviceClass.Tablet) {
+            Icons.AutoMirrored.Rounded.KeyboardArrowRight
+        } else {
+            Icons.Rounded.KeyboardArrowDown
+        }
     Box(modifier = modifier.fillMaxWidth().then(dragHandleModifier).height(48.dp)) {
         ExpressiveIconButton(onClick = onCollapse, modifier = Modifier.align(Alignment.CenterStart).size(48.dp)) {
-            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "收起播放页", modifier = Modifier.size(30.dp))
+            Icon(collapseIcon, contentDescription = "收起播放页", modifier = Modifier.size(30.dp))
         }
         Column(
             modifier = Modifier.align(Alignment.Center).padding(horizontal = 104.dp),

@@ -5,20 +5,26 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.asmusic.expressive.ui.port.MotionModeUi
 import com.asmusic.expressive.ui.port.ThemeModeUi
 import com.asmusic.expressive.ui.port.UiPreferences
@@ -259,15 +265,58 @@ fun ExpressiveTheme(
             preferences.motionMode == MotionModeUi.Reduced
     val motionScheme =
         if (reduceMotion) MotionScheme.standard() else MotionScheme.expressive()
+    // Phones keep the stock type scale; tablets step headings and titles up so the hierarchy
+    // still reads on a 12-inch canvas instead of looking like a phone screenshot.
+    val baseTypography = MaterialTheme.typography
+    val isTablet = LocalConfiguration.current.smallestScreenWidthDp >= TABLET_SMALLEST_WIDTH_DP
+    val typography =
+        remember(isTablet, baseTypography) {
+            if (isTablet) tabletScaledTypography(baseTypography) else baseTypography
+        }
     MaterialExpressiveTheme(
         colorScheme = scheme,
         motionScheme = motionScheme,
+        typography = typography,
     ) {
         CompositionLocalProvider(LocalReduceMotion provides reduceMotion) {
             content()
         }
     }
 }
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+private fun tabletScaledTypography(base: Typography): Typography =
+    base.copy(
+        displaySmall = base.displaySmall.scaledForTablet(1.18f, 1.12f),
+        displaySmallEmphasized = base.displaySmallEmphasized.scaledForTablet(1.18f, 1.12f),
+        headlineLarge = base.headlineLarge.scaledForTablet(1.16f, 1.12f),
+        headlineMedium = base.headlineMedium.scaledForTablet(1.16f, 1.12f),
+        headlineMediumEmphasized = base.headlineMediumEmphasized.scaledForTablet(1.16f, 1.12f),
+        headlineSmall = base.headlineSmall.scaledForTablet(1.14f, 1.10f),
+        headlineSmallEmphasized = base.headlineSmallEmphasized.scaledForTablet(1.14f, 1.10f),
+        titleLarge = base.titleLarge.scaledForTablet(1.12f, 1.08f),
+        titleLargeEmphasized = base.titleLargeEmphasized.scaledForTablet(1.12f, 1.08f),
+        titleMedium = base.titleMedium.scaledForTablet(1.10f, 1.08f),
+        titleMediumEmphasized = base.titleMediumEmphasized.scaledForTablet(1.10f, 1.08f),
+        titleSmall = base.titleSmall.scaledForTablet(1.08f, 1.06f),
+        titleSmallEmphasized = base.titleSmallEmphasized.scaledForTablet(1.08f, 1.06f),
+        bodyLarge = base.bodyLarge.scaledForTablet(1.08f, 1.08f),
+        bodyMedium = base.bodyMedium.scaledForTablet(1.08f, 1.06f),
+        bodySmall = base.bodySmall.scaledForTablet(1.06f, 1.04f),
+        labelLarge = base.labelLarge.scaledForTablet(1.08f, 1.04f),
+        labelLargeEmphasized = base.labelLargeEmphasized.scaledForTablet(1.08f, 1.04f),
+        labelMedium = base.labelMedium.scaledForTablet(1.08f, 1.04f),
+        labelMediumEmphasized = base.labelMediumEmphasized.scaledForTablet(1.08f, 1.04f),
+    )
+
+private fun TextStyle.scaledForTablet(
+    sizeScale: Float,
+    lineHeightScale: Float,
+): TextStyle =
+    copy(
+        fontSize = if (fontSize.isSp) (fontSize.value * sizeScale).sp else fontSize,
+        lineHeight = if (lineHeight.isSp) (lineHeight.value * lineHeightScale).sp else lineHeight,
+    )
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable

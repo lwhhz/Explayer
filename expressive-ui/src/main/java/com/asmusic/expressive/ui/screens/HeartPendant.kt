@@ -63,6 +63,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.asmusic.expressive.ui.design.AppDeviceClass
+import com.asmusic.expressive.ui.design.LocalAppDeviceClass
 import com.asmusic.expressive.ui.design.LocalReduceMotion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
@@ -79,6 +81,9 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private const val PENDANT_REST_LENGTH_DP = 44f
+
+/** Tablet: anchor center sits slightly to the left of the two top-right header actions. */
+private const val PENDANT_WIDE_RIGHT_INSET_DP = 150f
 private const val PENDANT_GRAVITY_DP = 1450f
 private const val PENDANT_STIFFNESS = 95f
 private const val PENDANT_DAMPING = 1.9f
@@ -218,6 +223,7 @@ internal fun HeartPendantOverlay(
     onPullOpen: (initialVelocityDp: Float, previewProgress: Float) -> Unit,
     modifier: Modifier = Modifier,
     previewBottomInset: Dp = 0.dp,
+    previewCardHeight: Dp = 0.dp,
     previewContent: (@Composable (Float) -> Unit)? = null,
     enabled: Boolean = true,
     active: Boolean = true,
@@ -239,7 +245,25 @@ internal fun HeartPendantOverlay(
                 }
             }
         val triggerDistanceDp = (heightDp * 0.5f).coerceAtLeast(PENDANT_REST_LENGTH_DP + 24f)
-        val anchorXDp = (widthDp * 0.75f - 50f).coerceIn(widthDp * 0.5f + 24f, (widthDp - 24f).coerceAtLeast(24f))
+        // Phone: 75% of the page width lands between the title and the right header actions.
+        // Tablet: keep the pendant just to the left of the two top-right header actions, hanging
+        // from the page's top edge instead of following the top-left quick page card.
+        val wideLayout = LocalAppDeviceClass.current == AppDeviceClass.Tablet
+        val preferredAnchorXDp =
+            if (wideLayout) {
+                widthDp - PENDANT_WIDE_RIGHT_INSET_DP
+            } else {
+                widthDp * 0.75f - 50f
+            }
+        val anchorXDp =
+            if (wideLayout) {
+                preferredAnchorXDp.coerceIn(
+                    PENDANT_BADGE_RADIUS_DP + 4f,
+                    (widthDp - PENDANT_BADGE_RADIUS_DP - 4f).coerceAtLeast(PENDANT_BADGE_RADIUS_DP + 4f),
+                )
+            } else {
+                preferredAnchorXDp.coerceIn(widthDp * 0.5f + 24f, (widthDp - 24f).coerceAtLeast(24f))
+            }
         val anchorYDp = 0f
         val restLengthDp = PENDANT_REST_LENGTH_DP + PENDANT_GRAVITY_DP / PENDANT_STIFFNESS
         val equilibriumYDp = anchorYDp + restLengthDp
@@ -257,7 +281,7 @@ internal fun HeartPendantOverlay(
         var retractStartFraction by remember(anchorXDp) { mutableFloatStateOf(0f) }
         var retractFraction by remember(anchorXDp) { mutableFloatStateOf(0f) }
         var settledGravity by remember(anchorXDp) { mutableStateOf(PendantGravity.Default) }
-        val previewPageHeight = heartModePageHeight(heightDp.dp, previewBottomInset)
+        val previewPageHeight = if (previewCardHeight > 0.dp) previewCardHeight else heartModePageHeight(heightDp.dp, previewBottomInset)
         val maxPreviewPeekDp = heartModeMaxPeekDp(previewPageHeight)
         val dragPeekFraction = if (dragging && previewUnlocked) heartPagePeekFraction(pullProgress) else 0f
         val previewPeekFraction =
@@ -266,7 +290,13 @@ internal fun HeartPendantOverlay(
                 retracting -> retractFraction
                 else -> 0f
             }
-        val previewBottomYDp = maxPreviewPeekDp.value * previewPeekFraction
+        // Tablet's quick page card peeks from the top-left independently of the pendant rope.
+        val previewBottomYDp =
+            if (previewCardHeight > 0.dp) {
+                0f
+            } else {
+                maxPreviewPeekDp.value * previewPeekFraction
+            }
 
         val density = LocalDensity.current
         val densityScale = density.density

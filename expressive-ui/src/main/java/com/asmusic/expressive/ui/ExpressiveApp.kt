@@ -5,22 +5,19 @@ package com.asmusic.expressive.ui
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -34,6 +31,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -85,6 +83,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -97,6 +96,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -121,13 +121,16 @@ import com.asmusic.expressive.ui.components.ShapedIconButton
 import com.asmusic.expressive.ui.components.ShapedPanel
 import com.asmusic.expressive.ui.components.SongCover
 import com.asmusic.expressive.ui.components.TextInputDialog
+import com.asmusic.expressive.ui.design.AppDeviceClass
 import com.asmusic.expressive.ui.design.ExpressiveSafeDrawingInsets
 import com.asmusic.expressive.ui.design.ExpressiveShapes
 import com.asmusic.expressive.ui.design.ExpressiveTheme
+import com.asmusic.expressive.ui.design.LocalAppDeviceClass
 import com.asmusic.expressive.ui.design.LocalAppEntryEpoch
 import com.asmusic.expressive.ui.design.LocalArtwork
 import com.asmusic.expressive.ui.design.LocalBottomOverlayInset
 import com.asmusic.expressive.ui.design.LocalExpressiveSafeDrawingInsets
+import com.asmusic.expressive.ui.design.LocalFloatingBottomBars
 import com.asmusic.expressive.ui.design.LocalPlaybackGlyphMotionEnabled
 import com.asmusic.expressive.ui.design.LocalPlaylistCoverShapeIds
 import com.asmusic.expressive.ui.design.LocalReduceMotion
@@ -137,6 +140,7 @@ import com.asmusic.expressive.ui.design.PlayerOverlayTransitionInput
 import com.asmusic.expressive.ui.design.PlayerOverlayTransitionPolicy
 import com.asmusic.expressive.ui.design.PlayerSheetState
 import com.asmusic.expressive.ui.design.PlaylistCoverShapeOption
+import com.asmusic.expressive.ui.design.appDeviceClassFor
 import com.asmusic.expressive.ui.design.coverDerivedColorScheme
 import com.asmusic.expressive.ui.design.expressiveSafeDrawingPadding
 import com.asmusic.expressive.ui.design.rememberExpressiveScheme
@@ -146,6 +150,7 @@ import com.asmusic.expressive.ui.port.CoverColorModeUi
 import com.asmusic.expressive.ui.port.LyricsUi
 import com.asmusic.expressive.ui.port.MotionModeUi
 import com.asmusic.expressive.ui.port.MusicPorts
+import com.asmusic.expressive.ui.port.TrackUi
 import com.asmusic.expressive.ui.registry.ExpressiveRegistries
 import com.asmusic.expressive.ui.registry.LocalExpressiveRegistries
 import com.asmusic.expressive.ui.registry.LocalTrackActionLauncher
@@ -164,8 +169,9 @@ import com.asmusic.expressive.ui.screens.ProfileScreen
 import com.asmusic.expressive.ui.screens.TrackActionSheet
 import com.asmusic.expressive.ui.screens.TrackPlaylistPickerSheet
 import com.asmusic.expressive.ui.screens.rememberLoad
+import com.asmusic.expressive.ui.shell.PhoneAppShell
+import com.asmusic.expressive.ui.shell.TabletAppShell
 import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -185,7 +191,18 @@ fun ExpressiveApp(
     appEntryEpoch: Int = 0,
 ) {
     val scope = rememberCoroutineScope()
-    val controller = remember(ports) { AppController(ports, scope) }
+    // Device form factor is resolved once from the smallest screen width: phones and tablets run
+    // fully separate front-end shells and layout branches, so neither can regress the other.
+    val configuration = LocalConfiguration.current
+    val deviceClass = remember(configuration.smallestScreenWidthDp) { appDeviceClassFor(configuration.smallestScreenWidthDp) }
+    val controller =
+        remember(ports, deviceClass) {
+            AppController(
+                ports = ports,
+                scope = scope,
+                keepPlayerOpenOnBack = deviceClass == AppDeviceClass.Tablet,
+            )
+        }
     val resolvedRegistries = remember(registries, controller) { registries ?: buildExpressiveRegistries(controller) }
     val state by controller.state.collectAsState()
     LaunchedEffect(ports) {
@@ -239,11 +256,12 @@ fun ExpressiveApp(
             LocalArtwork provides ports.artwork,
             LocalReduceMotion provides reduceMotion,
             LocalAppEntryEpoch provides appEntryEpoch,
+            LocalAppDeviceClass provides deviceClass,
             LocalExpressiveSafeDrawingInsets provides safeDrawingInsets,
             LocalExpressiveRegistries provides resolvedRegistries,
             LocalTrackActionLauncher provides trackActionLauncher,
         ) {
-            AppShell(controller = controller, state = state, reduceMotion = reduceMotion)
+            AppShell(controller = controller, state = state, reduceMotion = reduceMotion, deviceClass = deviceClass)
         }
     }
 }
@@ -253,6 +271,7 @@ private fun AppShell(
     controller: AppController,
     state: AppUiState,
     reduceMotion: Boolean,
+    deviceClass: AppDeviceClass,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val message = state.message
@@ -279,28 +298,6 @@ private fun AppShell(
     // 这里只负责把当前提示展示为 Snackbar。
     val sheetScope = rememberCoroutineScope()
     val sheet = remember(sheetScope) { PlayerSheetState(sheetScope) }
-    var miniBarBounds by remember { mutableStateOf<Rect?>(null) }
-    // 1 = floating navigation dock visible, 0 = dropped below the window on a secondary route.
-    // A bouncy spring gives the stack a free-fall feel and a soft rebound when it reaches the slot.
-    val dockVisibility =
-        remember { Animatable(if (activeRoute == null) 1f else 0f, visibilityThreshold = 0.0005f) }
-    var navSlotHeightPx by remember { mutableIntStateOf(0) }
-    val dockVisibilityReader = remember(dockVisibility) { { dockVisibility.value } }
-    LaunchedEffect(activeRoute == null, reduceMotion) {
-        val target = if (activeRoute == null) 1f else 0f
-        if (reduceMotion) {
-            dockVisibility.snapTo(target)
-        } else {
-            dockVisibility.animateTo(
-                targetValue = target,
-                animationSpec =
-                    spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessLow,
-                    ),
-            )
-        }
-    }
     var heartPageVisible by remember { mutableStateOf(false) }
     var heartPageClosing by remember { mutableStateOf(false) }
     var heartPageLaunchPreview by remember { mutableFloatStateOf(0f) }
@@ -349,16 +346,20 @@ private fun AppShell(
 
     var backProgress by remember { mutableFloatStateOf(0f) }
     // 文本输入弹窗绘制在应用窗口内，打开时先由弹窗自己拦截返回键关闭，避免误触发页面回退。
-    PredictiveBackHandler(enabled = !state.playerExpanded && state.textInputDialog == null) { progressFlow ->
+    // 平板侧栏播放页不接管系统返回（也不会因此关闭），由这里的页面栈继续响应返回；
+    // 手机全屏播放 sheet 仍由 PlayerScreen 自己处理。
+    val shellHandlesBack =
+        deviceClass == AppDeviceClass.Tablet || !state.playerExpanded
+    PredictiveBackHandler(enabled = shellHandlesBack && state.textInputDialog == null) { progressFlow ->
         try {
             progressFlow.collect { event ->
                 backProgress = event.progress.coerceIn(0f, 1f)
             }
             // An interrupted drag can leave the shared overlay active while the player is not
             // expanded; back must first clear the transient sheet instead of leaving/popping.
-            if (heartPageVisible && !state.playerExpanded) {
+            if (heartPageVisible) {
                 requestCloseHeartPage()
-            } else if (sheet.overlayActive && !state.playerExpanded) {
+            } else if (sheet.overlayActive) {
                 sheet.settle(0f, reduceMotion)
             } else if (state.backStack.isNotEmpty()) {
                 controller.back()
@@ -380,264 +381,65 @@ private fun AppShell(
             },
         color = MaterialTheme.colorScheme.background,
     ) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val wide = maxWidth >= 600.dp
-            val panelWidth =
-                if (maxWidth >= 840.dp) {
-                    420.dp
-                } else {
-                    (maxWidth * 0.42f).coerceAtLeast(280.dp)
-                }
-            // Floating bottom stack is taller than the old docked bar: keep transient messages
-            // above both the mini dock and the inset navigation bar so they never cover controls.
-            val floatingNavInset = if (activeRoute == null) 92.dp else 0.dp
-            val miniDockInset = if (state.player.current != null) 88.dp else 0.dp
-            val baseSnackbarPadding =
-                if (state.playerExpanded) {
+        val baseSnackbarPadding =
+            when {
+                state.playerExpanded -> {
                     20.dp
-                } else if (!wide) {
-                    (floatingNavInset + miniDockInset + 12.dp).coerceAtLeast(16.dp)
-                } else {
-                    96.dp
                 }
 
-            if (wide) {
-                val widePendantLayer =
-                    PlayerOverlayTransitionPolicy.resolve(
-                        PlayerOverlayTransitionInput(
-                            topLevelRoute = activeRoute == null,
-                            heartPageVisible = heartPageVisible,
-                            hasContinuousSheet = false,
-                            playerExpanded = state.playerExpanded,
-                            sheetOverlayActive = sheet.overlayActive,
-                            sheetAtTop = sheetAtTop,
-                            sheetAtPlayer = sheetAtPlayer,
-                            exitIntent = sheet.exitIntent,
-                        ),
-                    )
-                // Medium/expanded windows keep the list visible and dock the player as a side panel.
-                Box(Modifier.fillMaxSize().expressiveSafeDrawingPadding()) {
-                    Row(Modifier.fillMaxSize()) {
-                        AppNavigationRail(
-                            selectedTab = state.tab,
-                            onSelect = controller::selectTab,
-                        )
-                        Column(Modifier.weight(1f).fillMaxHeight()) {
-                            Box(Modifier.weight(1f).fillMaxWidth()) {
-                                AppContent(
-                                    controller = controller,
-                                    state = state,
-                                    activeRoute = activeRoute,
-                                    reduceMotion = reduceMotion,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                                if (heartPageVisible) {
-                                    HeartModePageOverlay(
-                                        controller = controller,
-                                        state = state,
-                                        onClose = ::requestCloseHeartPage,
-                                        onCloseFinished = ::finishCloseHeartPage,
-                                        closing = heartPageClosing,
-                                        modifier = Modifier.fillMaxSize(),
-                                        startPreviewProgress = heartPageLaunchPreview,
-                                        initialVelocityDp = heartPageLaunchVelocity,
-                                    )
-                                } else if (widePendantLayer.visible) {
-                                    HeartPendantOverlay(
-                                        onPullOpen = ::openHeartPage,
-                                        modifier = Modifier.fillMaxSize(),
-                                        previewContent = { peekFraction ->
-                                            HeartModePreviewOverlay(
-                                                peekFraction = peekFraction,
-                                                modifier = Modifier.fillMaxSize(),
-                                            )
-                                        },
-                                        enabled = widePendantLayer.interactive,
-                                    )
-                                }
-                            }
-                            if (state.player.current != null && !state.playerExpanded) {
-                                MiniPlayerBar(
-                                    controller = controller,
-                                    state = state,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                )
-                            }
-                        }
-                        AnimatedVisibility(
-                            visible = state.playerExpanded,
-                            enter =
-                                if (reduceMotion) {
-                                    fadeIn(tween(0))
-                                } else {
-                                    slideInVertically(tween(320)) { it } + fadeIn(tween(220))
-                                },
-                            exit =
-                                if (reduceMotion) {
-                                    fadeOut(tween(0))
-                                } else {
-                                    slideOutVertically(tween(260)) { it } + fadeOut(tween(180))
-                                },
-                        ) {
-                            Surface(
-                                modifier = Modifier.width(panelWidth).fillMaxHeight(),
-                                color = MaterialTheme.colorScheme.surface,
-                                tonalElevation = 2.dp,
-                                shadowElevation = 3.dp,
-                            ) {
-                                PlayerScreen(controller = controller, state = state, dockSidePanel = true)
-                            }
-                        }
-                    }
+                deviceClass == AppDeviceClass.Tablet -> {
+                    // Dock = 88dp bar + 12dp vertical padding; keep messages clear of it.
+                    112.dp
                 }
-            } else {
-                val sheetUpTravelPx = with(LocalDensity.current) { (maxHeight * 0.5f).toPx() }
-                val baseSemanticsModifier =
-                    if (sheet.overlayActive) Modifier.clearAndSetSemantics {} else Modifier
-                // The app, dock and navigation bar stay composed underneath the player sheet so the
-                // dock can grow continuously into the full-screen player and collapse back into place.
-                // Phone layout: page content fills the whole window and scrolls behind the floating
-                // dock/navigation surfaces (no opaque backing strip); the bars are drawn on top in
-                // a bottom-aligned overlay column.
-                Box(Modifier.fillMaxSize().expressiveSafeDrawingPadding()) {
-                    val bottomOverlayInset =
-                        (if (state.player.current != null) 88.dp else 0.dp) +
-                            (if (activeRoute == null) 92.dp else 0.dp)
-                    AppContent(
+
+                else -> {
+                    // Floating bottom stack is taller than the old docked bar: keep transient
+                    // messages above both the mini dock and the inset navigation bar.
+                    val floatingNavInset = if (activeRoute == null) 92.dp else 0.dp
+                    val miniDockInset = if (state.player.current != null) 88.dp else 0.dp
+                    (floatingNavInset + miniDockInset + 12.dp).coerceAtLeast(16.dp)
+                }
+            }
+
+        Box(Modifier.fillMaxSize()) {
+            // Phone and tablet front ends are separate implementations; only this dispatch is shared.
+            when (deviceClass) {
+                AppDeviceClass.Phone -> {
+                    PhoneAppShell(
                         controller = controller,
                         state = state,
                         activeRoute = activeRoute,
                         reduceMotion = reduceMotion,
-                        bottomOverlayInset = bottomOverlayInset,
-                        modifier = Modifier.fillMaxSize().then(baseSemanticsModifier),
+                        sheet = sheet,
+                        sheetAtTop = sheetAtTop,
+                        sheetAtPlayer = sheetAtPlayer,
+                        heartPageVisible = heartPageVisible,
+                        heartPageClosing = heartPageClosing,
+                        heartPageLaunchPreview = heartPageLaunchPreview,
+                        heartPageLaunchVelocity = heartPageLaunchVelocity,
+                        openHeartPage = ::openHeartPage,
+                        requestCloseHeartPage = ::requestCloseHeartPage,
+                        finishCloseHeartPage = ::finishCloseHeartPage,
                     )
-                    Column(
-                        modifier =
-                            Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                // Layout-stage offset keeps hit testing and boundsInRoot() aligned,
-                                // so the player sheet starts from the dropped mini player position.
-                                .offset {
-                                    IntOffset(
-                                        x = 0,
-                                        y = (navSlotHeightPx * (1f - dockVisibility.value)).roundToInt(),
-                                    )
-                                }.then(baseSemanticsModifier),
-                    ) {
-                        if (state.player.current != null) {
-                            MiniPlayerBar(
-                                controller = controller,
-                                state = state,
-                                sheet = sheet,
-                                sheetTravelPx = sheetUpTravelPx,
-                                onBarBounds = { miniBarBounds = it },
-                                dockVisibility = dockVisibilityReader,
-                                // Same 16dp side margins and 80dp height as the floating navigation
-                                // bar so the dock and tab bar read as one aligned bottom stack.
-                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
-                            )
-                        }
-                        Box(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .onSizeChanged { navSlotHeightPx = it.height }
-                                    // Off-screen on secondary routes: keep measured height for the
-                                    // shared fall, but remove it from accessibility traversal.
-                                    .then(
-                                        if (activeRoute != null) {
-                                            Modifier.clearAndSetSemantics {}
-                                        } else {
-                                            Modifier
-                                        },
-                                    ),
-                        ) {
-                            AppNavigationBar(selectedTab = state.tab, onSelect = controller::selectTab)
-                        }
-                    }
-                    if (heartPageVisible) {
-                        HeartModePageOverlay(
-                            controller = controller,
-                            state = state,
-                            bottomInset = bottomOverlayInset,
-                            onClose = ::requestCloseHeartPage,
-                            onCloseFinished = ::finishCloseHeartPage,
-                            closing = heartPageClosing,
-                            modifier = Modifier.fillMaxSize(),
-                            startPreviewProgress = heartPageLaunchPreview,
-                            initialVelocityDp = heartPageLaunchVelocity,
-                        )
-                    }
                 }
-                if (sheet.overlayActive && state.player.current != null) {
-                    PlayerSheetOverlay(
+
+                AppDeviceClass.Tablet -> {
+                    TabletAppShell(
                         controller = controller,
                         state = state,
+                        activeRoute = activeRoute,
+                        reduceMotion = reduceMotion,
                         sheet = sheet,
-                        miniBarBounds = miniBarBounds,
-                        modifier = Modifier.fillMaxSize(),
+                        sheetAtTop = sheetAtTop,
+                        sheetAtPlayer = sheetAtPlayer,
+                        heartPageVisible = heartPageVisible,
+                        heartPageClosing = heartPageClosing,
+                        heartPageLaunchPreview = heartPageLaunchPreview,
+                        heartPageLaunchVelocity = heartPageLaunchVelocity,
+                        openHeartPage = ::openHeartPage,
+                        requestCloseHeartPage = ::requestCloseHeartPage,
+                        finishCloseHeartPage = ::finishCloseHeartPage,
                     )
-                }
-                val phonePendantLayer =
-                    PlayerOverlayTransitionPolicy.resolve(
-                        PlayerOverlayTransitionInput(
-                            topLevelRoute = activeRoute == null,
-                            heartPageVisible = heartPageVisible,
-                            hasContinuousSheet = true,
-                            playerExpanded = state.playerExpanded,
-                            sheetOverlayActive = sheet.overlayActive,
-                            sheetAtTop = sheetAtTop,
-                            sheetAtPlayer = sheetAtPlayer,
-                            exitIntent = sheet.exitIntent,
-                        ),
-                    )
-                val pendantBottomOverlayInset =
-                    (if (state.player.current != null) 88.dp else 0.dp) +
-                        (if (activeRoute == null) 92.dp else 0.dp)
-                if (phonePendantLayer.composed) {
-                    val pendantAlpha by
-                        animateFloatAsState(
-                            targetValue = if (phonePendantLayer.visible) 1f else 0f,
-                            animationSpec =
-                                tween(
-                                    durationMillis = if (reduceMotion) 0 else 220,
-                                    easing = FastOutSlowInEasing,
-                                ),
-                            label = "heart-pendant-alpha",
-                        )
-                    // Rendered above PlayerSheetOverlay so the pendant remains visible over the
-                    // expanding sheet and from the first exit intent through the collapse. Its
-                    // composition is kept alive while entering the player so physics state survives.
-                    Box(
-                        modifier =
-                            Modifier
-                                .fillMaxSize()
-                                .graphicsLayer {
-                                    alpha = pendantAlpha
-                                }.then(
-                                    if (phonePendantLayer.interactive) {
-                                        Modifier
-                                    } else {
-                                        Modifier.clearAndSetSemantics {}
-                                    },
-                                ),
-                    ) {
-                        HeartPendantOverlay(
-                            onPullOpen = ::openHeartPage,
-                            modifier = Modifier.fillMaxSize(),
-                            previewBottomInset = pendantBottomOverlayInset,
-                            previewContent = { peekFraction ->
-                                HeartModePreviewOverlay(
-                                    peekFraction = peekFraction,
-                                    bottomInset = pendantBottomOverlayInset,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            },
-                            enabled = phonePendantLayer.interactive,
-                            active = phonePendantLayer.visible,
-                        )
-                    }
                 }
             }
 
@@ -737,15 +539,19 @@ private fun AppShell(
 }
 
 @Composable
-private fun AppContent(
+internal fun AppContent(
     controller: AppController,
     state: AppUiState,
     activeRoute: AppRoute?,
     reduceMotion: Boolean,
     modifier: Modifier = Modifier,
     bottomOverlayInset: Dp = 0.dp,
+    floatingBottomBars: Boolean = true,
 ) {
-    CompositionLocalProvider(LocalBottomOverlayInset provides bottomOverlayInset) {
+    CompositionLocalProvider(
+        LocalBottomOverlayInset provides bottomOverlayInset,
+        LocalFloatingBottomBars provides floatingBottomBars,
+    ) {
         Crossfade(
             targetState = activeRoute ?: state.tab,
             animationSpec = tween(durationMillis = if (reduceMotion) 0 else 220),
@@ -783,72 +589,7 @@ private fun AppContent(
     }
 }
 
-@Composable
-private fun AppNavigationBar(
-    selectedTab: AppTab,
-    onSelect: (AppTab) -> Unit,
-) {
-    // Floating dock sibling: inset from the edges, shadowless tonal surface, restrained top
-    // shoulders and the large rounded base matching the system shape scale (12dp / 28dp).
-    Surface(
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
-        shape = ExpressiveShapes.floatingNavigationBarShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp,
-    ) {
-        NavigationBar(
-            containerColor = Color.Transparent,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            tonalElevation = 0.dp,
-            windowInsets = WindowInsets(0, 0, 0, 0),
-        ) {
-            AppTab.entries.forEach { tab ->
-                val selected = tab == selectedTab
-                NavigationBarItem(
-                    selected = selected,
-                    onClick = { onSelect(tab) },
-                    icon = {
-                        Icon(
-                            imageVector = tabIcon(tab, selected),
-                            contentDescription = null,
-                        )
-                    },
-                    label = { Text(tab.label, style = MaterialTheme.typography.labelMedium) },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun AppNavigationRail(
-    selectedTab: AppTab,
-    onSelect: (AppTab) -> Unit,
-) {
-    NavigationRail(
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        header = { Spacer(Modifier.height(12.dp)) },
-    ) {
-        AppTab.entries.forEach { tab ->
-            val selected = tab == selectedTab
-            NavigationRailItem(
-                selected = selected,
-                onClick = { onSelect(tab) },
-                icon = {
-                    Icon(
-                        imageVector = tabIcon(tab, selected),
-                        contentDescription = tab.label,
-                    )
-                },
-                label = { Text(tab.label, style = MaterialTheme.typography.labelMedium) },
-            )
-        }
-    }
-}
-
-private fun tabIcon(
+internal fun tabIcon(
     tab: AppTab,
     selected: Boolean,
 ): ImageVector =
@@ -860,7 +601,7 @@ private fun tabIcon(
     }
 
 @Composable
-private fun MiniPlayerBar(
+internal fun MiniPlayerBar(
     controller: AppController,
     state: AppUiState,
     sheet: PlayerSheetState? = null,
@@ -868,61 +609,12 @@ private fun MiniPlayerBar(
     onBarBounds: ((Rect) -> Unit)? = null,
     dockVisibility: () -> Float = { 1f },
     modifier: Modifier = Modifier,
+    tabletScale: Boolean = false,
+    trackOverride: TrackUi? = state.player.current,
 ) {
-    val track = state.player.current ?: return
+    val track = trackOverride ?: return
     val prefs = state.preferences
     val reduceMotion = LocalReduceMotion.current
-    val scope = rememberCoroutineScope()
-    val density = LocalDensity.current
-    val openThresholdPx = with(density) { 60.dp.toPx() }
-    var upwardDrag by remember { mutableFloatStateOf(0f) }
-    val settleLift = remember { Animatable(0f) }
-    val wideDragUpModifier =
-        Modifier
-            .graphicsLayer {
-                val lift = if (reduceMotion) 0f else upwardDrag + settleLift.value
-                translationY = -lift * 0.42f
-                val growth = 1f + (lift / (openThresholdPx * 4f)).coerceIn(0f, 0.03f)
-                scaleX = growth
-                scaleY = growth
-            }.pointerInput(openThresholdPx, reduceMotion) {
-                detectVerticalDragGestures(
-                    onVerticalDrag = { change, dragAmount ->
-                        val next = (upwardDrag - dragAmount).coerceAtLeast(0f)
-                        if (next > 0f) {
-                            change.consume()
-                            upwardDrag = next
-                        }
-                    },
-                    onDragEnd = {
-                        if (upwardDrag > openThresholdPx) {
-                            upwardDrag = 0f
-                            controller.openPlayer()
-                        } else {
-                            scope.launch {
-                                settleLift.snapTo(upwardDrag)
-                                upwardDrag = 0f
-                                if (reduceMotion) {
-                                    settleLift.snapTo(0f)
-                                } else {
-                                    settleLift.animateTo(0f, spring(dampingRatio = 0.82f, stiffness = 520f))
-                                }
-                            }
-                        }
-                    },
-                    onDragCancel = {
-                        scope.launch {
-                            settleLift.snapTo(upwardDrag)
-                            upwardDrag = 0f
-                            if (reduceMotion) {
-                                settleLift.snapTo(0f)
-                            } else {
-                                settleLift.animateTo(0f, spring(dampingRatio = 0.82f, stiffness = 520f))
-                            }
-                        }
-                    },
-                )
-            }
     val sharedSheetDragModifier =
         if (sheet != null) {
             Modifier.graphicsLayer {
@@ -930,7 +622,7 @@ private fun MiniPlayerBar(
                 alpha = (1f - p / 0.16f).coerceIn(0f, 1f)
             }
         } else {
-            wideDragUpModifier
+            Modifier
         }
     val duration = state.progress.durationMs.takeIf { it > 0L } ?: track.durationMs
     val trackCoverShape = ExpressiveShapes.trackCover(track.key).toExpressiveShape()
@@ -1166,7 +858,7 @@ private fun MiniPlayerBar(
                 .then(barGestureModifier)
                 .then(barSemanticsModifier)
                 .fillMaxWidth()
-                .height(80.dp),
+                .height(if (tabletScale) 88.dp else 80.dp),
         shape = barShape,
         color = barColor,
         contentColor = onBar,
@@ -1196,24 +888,41 @@ private fun MiniPlayerBar(
                         modifier =
                             Modifier
                                 .fillMaxWidth()
-                                .height(80.dp)
-                                .padding(horizontal = 14.dp),
+                                .height(if (tabletScale) 88.dp else 80.dp)
+                                .padding(horizontal = if (tabletScale) 18.dp else 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         SongCover(
                             url = track.coverUrl,
                             platformId = track.platformId,
-                            modifier = Modifier.size(if (wideBar) 46.dp else 44.dp),
+                            modifier =
+                                Modifier.size(
+                                    when {
+                                        tabletScale -> 52.dp
+                                        wideBar -> 46.dp
+                                        else -> 44.dp
+                                    },
+                                ),
                             shape = trackCoverShape,
                             edgeDp = 256,
                         )
-                        Spacer(Modifier.width(if (wideBar) 10.dp else 8.dp))
+                        Spacer(
+                            Modifier.width(
+                                when {
+                                    tabletScale -> 12.dp
+                                    wideBar -> 10.dp
+                                    else -> 8.dp
+                                },
+                            ),
+                        )
                         if (wideBar) {
-                            Column(Modifier.widthIn(max = 220.dp)) {
+                            Column(Modifier.widthIn(max = if (tabletScale) 260.dp else 220.dp)) {
+                                // Tablet drops the playing glyph on the mini bar; phone keeps it.
                                 MiniTrackTitleRow(
                                     title = track.title,
                                     playing = state.player.isPlaying,
                                     glyphColor = onBar,
+                                    showGlyph = !tabletScale,
                                 )
                                 Spacer(Modifier.height(2.dp))
                                 Text(
@@ -1273,9 +982,24 @@ private fun MiniPlayerBar(
                         }
                         // Controls group: previous / play-pause / next, always kept together.
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            val sideSize = if (wideBar) 44.dp else 40.dp
-                            val sideIcon = if (wideBar) 24.dp else 22.dp
-                            val gap = if (wideBar) 4.dp else 2.dp
+                            val sideSize =
+                                when {
+                                    tabletScale -> 48.dp
+                                    wideBar -> 44.dp
+                                    else -> 40.dp
+                                }
+                            val sideIcon =
+                                when {
+                                    tabletScale -> 26.dp
+                                    wideBar -> 24.dp
+                                    else -> 22.dp
+                                }
+                            val gap =
+                                when {
+                                    tabletScale -> 6.dp
+                                    wideBar -> 4.dp
+                                    else -> 2.dp
+                                }
                             ShapedIconButton(
                                 icon = Icons.Rounded.SkipPrevious,
                                 contentDescription = "上一首",
@@ -1290,7 +1014,12 @@ private fun MiniPlayerBar(
                             ExpressivePlayButton(
                                 isPlaying = state.player.isPlaying,
                                 onClick = controller::togglePlay,
-                                size = if (wideBar) 48.dp else 44.dp,
+                                size =
+                                    when {
+                                        tabletScale -> 54.dp
+                                        wideBar -> 48.dp
+                                        else -> 44.dp
+                                    },
                                 containerColor = playContainer,
                                 contentColor = playContent,
                             )

@@ -61,6 +61,8 @@ import com.asmusic.expressive.ui.components.EmptyBlock
 import com.asmusic.expressive.ui.components.ShapedPanel
 import com.asmusic.expressive.ui.design.AppSpacing
 import com.asmusic.expressive.ui.design.ExpressiveShapes
+import com.asmusic.expressive.ui.design.WideFormContentMaxWidth
+import com.asmusic.expressive.ui.design.wideCentered
 import com.asmusic.expressive.ui.port.ImportFlowPhaseUi
 import com.asmusic.expressive.ui.port.ImportFlowSpec
 import com.asmusic.expressive.ui.port.ImportInputRecognitionUi
@@ -159,7 +161,7 @@ private fun ImportInputStage(
     // 应用壳层已经通过 expressiveSafeDrawingPadding 统一消费了状态栏与 IME 边衬；
     // 这里不能再叠加 imePadding，否则键盘弹出时会被扣两次高度、把输入框顶出可视区。
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.wideCentered(WideFormContentMaxWidth).fillMaxSize(),
         contentPadding = PaddingValues(top = AppSpacing.xs, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(AppSpacing.sm),
     ) {
@@ -257,7 +259,7 @@ private fun ImportResultStage(
     val unmatchedTint = MaterialTheme.colorScheme.onSurfaceVariant
     // 同输入阶段：IME 边衬由应用壳层统一处理，结果页改名输入框也不能重复叠加。
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.wideCentered(WideFormContentMaxWidth).fillMaxSize(),
         contentPadding = PaddingValues(top = AppSpacing.xs, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(AppSpacing.xs),
     ) {
@@ -552,7 +554,7 @@ private fun ImportProgressBody(
     controller: AppController,
 ) {
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.wideCentered(WideFormContentMaxWidth).fillMaxSize(),
         contentPadding = PaddingValues(top = AppSpacing.xs, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(AppSpacing.sm),
     ) {

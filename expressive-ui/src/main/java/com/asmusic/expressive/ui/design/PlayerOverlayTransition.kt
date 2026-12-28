@@ -45,10 +45,11 @@ object PlayerOverlayTransitionPolicy {
             return PendantOverlayLayer()
         }
         if (!input.hasContinuousSheet) {
-            // Wide side-panel layout keeps its existing top-level behavior.
+            // Wide side-panel layout has no sheet transform, so the pendant is always composed on
+            // top-level pages and cross-fades between visible and hidden instead of popping.
             val visible = !input.playerExpanded && !input.sheetOverlayActive && !input.exitIntent
             return PendantOverlayLayer(
-                composed = visible,
+                composed = true,
                 visible = visible,
                 interactive = visible,
                 renderAbovePlayerSheet = false,

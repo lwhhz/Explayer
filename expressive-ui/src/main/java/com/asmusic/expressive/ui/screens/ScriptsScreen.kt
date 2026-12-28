@@ -39,7 +39,9 @@ import androidx.compose.ui.unit.dp
 import com.asmusic.expressive.ui.AppController
 import com.asmusic.expressive.ui.components.DetailTopBar
 import com.asmusic.expressive.ui.design.AppSpacing
-import com.asmusic.expressive.ui.design.LocalBottomOverlayInset
+import com.asmusic.expressive.ui.design.WideFormContentMaxWidth
+import com.asmusic.expressive.ui.design.expressiveBottomContentPadding
+import com.asmusic.expressive.ui.design.wideCentered
 import com.asmusic.expressive.ui.port.ScriptSourceUi
 import com.asmusic.expressive.ui.port.ScriptUi
 import kotlinx.coroutines.launch
@@ -136,13 +138,13 @@ fun ScriptsScreen(controller: AppController) {
     Column(Modifier.fillMaxSize()) {
         DetailTopBar(title = "音源脚本", onBack = controller::back)
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.wideCentered(WideFormContentMaxWidth).fillMaxSize(),
             contentPadding =
                 PaddingValues(
                     start = AppSpacing.md,
                     end = AppSpacing.md,
                     top = AppSpacing.xs,
-                    bottom = 112.dp + LocalBottomOverlayInset.current,
+                    bottom = expressiveBottomContentPadding(112.dp),
                 ),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.sm),
         ) {
