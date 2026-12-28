@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -77,6 +78,8 @@ fun LibraryScreen(
     var selectedId by rememberSaveable { mutableStateOf(sections.firstOrNull()?.id.orEmpty()) }
     val activeId = selectedId.takeIf { id -> sections.any { it.id == id } } ?: sections.firstOrNull()?.id.orEmpty()
     val load = rememberLoad("library", state.refreshToken) { loadLibrary(controller.ports.library) }
+    val downloadTasks by controller.ports.downloadTasks.tasks
+        .collectAsState()
     val reduceMotion = LocalReduceMotion.current
     val entryEpoch = LocalAppEntryEpoch.current
     val (searchShape, refreshShape) = rememberMorphingRandomChipPair(entryEpoch, reduceMotion)
@@ -145,7 +148,7 @@ fun LibraryScreen(
                             LibrarySectionScope(
                                 controller = controller,
                                 state = state,
-                                data = load.value,
+                                data = load.value.copy(downloadTasks = downloadTasks),
                                 columns = columns,
                                 registries = registries,
                             )

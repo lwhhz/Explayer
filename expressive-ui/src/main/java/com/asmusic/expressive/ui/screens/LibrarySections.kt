@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.asmusic.expressive.ui.AppRoute
 import com.asmusic.expressive.ui.ConfirmDialogState
+import com.asmusic.expressive.ui.components.DownloadTaskRow
 import com.asmusic.expressive.ui.components.EmptyBlock
 import com.asmusic.expressive.ui.components.PlaylistCard
 import com.asmusic.expressive.ui.components.SectionHeader
@@ -183,63 +184,73 @@ private fun LazyListScope.downloadsSection(scope: LibrarySectionScope) {
     val data = scope.data
     val controller = scope.controller
     val state = scope.state
-    if (data.downloaded.isEmpty()) {
+    val activeTasks = data.downloadTasks
+    if (activeTasks.isEmpty() && data.downloaded.isEmpty()) {
         item(key = "downloaded-empty") {
             EmptyBlock(
                 title = "还没有下载的歌曲",
                 body = "在歌曲或歌单页面点击下载，离线歌曲会出现在这里。",
             )
         }
-    } else {
-        item(key = "downloaded-header") {
-            SectionHeader(
-                title = "已下载",
-                actionLabel = "播放全部",
-                onAction = { controller.playAll(data.downloaded) },
-            )
+        return
+    }
+    if (activeTasks.isNotEmpty()) {
+        item(key = "downloading-header") {
+            SectionHeader(title = "正在下载")
         }
-        items(data.downloaded, key = { "down-${it.key}" }) { track ->
-            val current = state.player.current?.key == track.key
-            TrackRow(
-                track = track,
-                isCurrent = current,
-                isPlaying = current && state.player.isPlaying,
-                onClick = { controller.playFrom(data.downloaded, track) },
-                trailing = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = track.durationText,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        IconButton(
-                            onClick = {
-                                controller.confirmAction(
-                                    ConfirmDialogState(
-                                        title = "删除已下载歌曲？",
-                                        message = "《${track.title}》将从设备中移除，同时清除下载记录，之后需要重新下载。",
-                                        confirmLabel = "删除",
-                                        destructive = true,
-                                        onConfirm = { controller.deleteDownload(track) },
-                                    ),
-                                )
-                            },
-                            modifier = Modifier.size(48.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = "删除下载：${track.title}",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(22.dp),
+        items(activeTasks, key = { "downloading-${it.id}" }) { task ->
+            DownloadTaskRow(task = task)
+        }
+    }
+    if (data.downloaded.isEmpty()) return
+    item(key = "downloaded-header") {
+        SectionHeader(
+            title = "已下载",
+            actionLabel = "播放全部",
+            onAction = { controller.playAll(data.downloaded) },
+        )
+    }
+    items(data.downloaded, key = { "down-${it.key}" }) { track ->
+        val current = state.player.current?.key == track.key
+        TrackRow(
+            track = track,
+            isCurrent = current,
+            isPlaying = current && state.player.isPlaying,
+            onClick = { controller.playFrom(data.downloaded, track) },
+            trailing = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = track.durationText,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    IconButton(
+                        onClick = {
+                            controller.confirmAction(
+                                ConfirmDialogState(
+                                    title = "删除已下载歌曲？",
+                                    message = "《${track.title}》将从设备中移除，同时清除下载记录，之后需要重新下载。",
+                                    confirmLabel = "删除",
+                                    destructive = true,
+                                    onConfirm = { controller.deleteDownload(track) },
+                                ),
                             )
-                        }
+                        },
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = "删除下载：${track.title}",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp),
+                        )
                     }
-                },
-            )
-        }
+                }
+            },
+        )
     }
 }
 

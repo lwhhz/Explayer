@@ -15,6 +15,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import com.kyant.backdrop.catalog.appstore.music.AudioQuality
 import com.kyant.backdrop.catalog.appstore.music.MusicPlatform
 import com.kyant.backdrop.catalog.appstore.music.Song
 import com.kyant.backdrop.catalog.appstore.music.platformKey
@@ -42,6 +43,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
 
+private const val DOWNLOAD_PROGRESS_INTERVAL_MS = 150L
+
 /** Shared Android music library and the persistent index of ASMusic audio downloads. */
 internal class SharedMusic(
     context: Context,
@@ -59,6 +62,7 @@ internal class SharedMusic(
      * and platform label while still playing from the local file through [index].
      */
     private val metaIndex = app.getSharedPreferences("shared_music_downloads_meta_v1", Context.MODE_PRIVATE)
+    private val metaLock = Any()
 
     fun readPermission(): String =
         if (Build.VERSION.SDK_INT >= 33) {
@@ -97,10 +101,11 @@ internal class SharedMusic(
                     modern -> "_size > 0 AND is_pending = 0"
                     else -> "_size > 0"
                 }
-            val downloads =
-                index.all.values
-                    .filterIsInstance<String>()
-                    .toHashSet()
+            val downloadKeyByUri =
+                index.all
+                    .mapNotNull { (key, value) -> (value as? String)?.let { it to key } }
+                    .toMap()
+            val downloads = downloadKeyByUri.keys
             val candidates = mutableListOf<LocalMediaRow>()
             try {
                 for (collection in audioCollections()) {
@@ -182,12 +187,32 @@ internal class SharedMusic(
                                             tagStore.getOrRead(row.uri, row.sizeBytes, row.modifiedMs)
                                         }.getOrNull()
                                     }
-                                resolveLocalTrack(
-                                    row = row,
-                                    tags = tags,
-                                    isReadable = { value -> isReadable(Uri.parse(value)) },
-                                    probeDurationMs = { value -> probeDuration(Uri.parse(value)) },
-                                )
+                                val resolved =
+                                    resolveLocalTrack(
+                                        row = row,
+                                        tags = tags,
+                                        isReadable = { value -> isReadable(Uri.parse(value)) },
+                                        probeDurationMs = { value -> probeDuration(Uri.parse(value)) },
+                                    ) ?: return@async null
+                                val legacyUri =
+                                    if (!modern) {
+                                        row.dataPath?.let { Uri.fromFile(File(it)).toString() }
+                                    } else {
+                                        null
+                                    }
+                                val downloadKey = downloadKeyByUri[row.uri] ?: legacyUri?.let { downloadKeyByUri[it] }
+                                val meta = downloadKey?.let { readDownloadMeta(it) }
+                                if (meta == null) {
+                                    resolved
+                                } else {
+                                    resolved.copy(
+                                        name = meta.name.ifBlank { resolved.name },
+                                        artist = meta.artist.ifBlank { resolved.artist },
+                                        album = meta.album.ifBlank { resolved.album },
+                                        bitrateKbps = resolved.bitrateKbps.takeIf { it > 0 } ?: meta.bitrateKbps,
+                                        downloaded = true,
+                                    )
+                                }
                             }
                         }.awaitAll()
                         .filterNotNull()
@@ -242,23 +267,80 @@ internal class SharedMusic(
         withContext(Dispatchers.IO) {
             val sourceKeys = mutableSetOf<String>()
             val songsByUri = linkedMapOf<String, Song>()
+            val staleKeys = mutableListOf<String>()
             for ((key, entry) in index.all) {
                 currentCoroutineContext().ensureActive()
                 val value = entry as? String ?: continue
-                val uri = Uri.parse(value)
-                if (!isReadable(uri)) continue
+                val uri = runCatching { Uri.parse(value) }.getOrNull()
+                if (uri == null || !isReadable(uri)) {
+                    // 只清理确定已丢失的条目；权限临时被撤销时保留记录，等待下次授权后再扫描。
+                    if (uri == null || isDefinitelyMissing(uri)) staleKeys += key
+                    continue
+                }
                 sourceKeys += key
                 songsByUri.getOrPut(value) { downloadedSong(key, uri) }
+            }
+            if (staleKeys.isNotEmpty()) {
+                val edit = index.edit()
+                staleKeys.forEach { edit.remove(it) }
+                edit.apply()
+                val metaEdit = metaIndex.edit()
+                staleKeys.forEach { metaEdit.remove(it) }
+                metaEdit.apply()
             }
             DownloadedLibrary(sourceKeys, songsByUri.values.sortedBy { it.name.lowercase(Locale.ROOT) })
         }
 
-    /** Persist the source metadata of a completed download so scans can restore online details. */
+    /**
+     * Persist the source metadata of a completed download so scans can restore online details.
+     * Existing quality / file-spec fields recorded by the download pass are preserved.
+     */
     fun rememberDownloadMeta(song: Song) {
         if (song.platform == MusicPlatform.Local) return
+        val key = song.platformKey
+        val sourceId = song.sourceId.ifBlank { song.id.toString() }
+        synchronized(metaLock) {
+            val json =
+                (readMetaJson(key) ?: JSONObject())
+                    .apply {
+                        put("platform", song.platform.id)
+                        put("sourceId", sourceId)
+                        put("name", song.name)
+                        put("artist", song.artist)
+                        put("album", song.album)
+                        put("albumId", song.albumId)
+                        put("artistId", song.artistId)
+                        put("durationMs", if (song.durationMs > 0L) song.durationMs else optLong("durationMs", 0L))
+                        put("coverUrl", song.coverUrl.orEmpty())
+                        put("platformExtra", song.platformExtra)
+                        put("albumSourceId", song.albumSourceId)
+                        put("artistSourceId", song.artistSourceId)
+                        // v2 records already store the real file bitrate (possibly 0 if unreadable);
+                        // do not overwrite it with the online song's max-quality bitrate.
+                        if (optInt("recordVersion", 0) < 2 &&
+                            optInt("bitrateKbps", 0) <= 0 &&
+                            song.bitrateKbps > 0
+                        ) {
+                            put("bitrateKbps", song.bitrateKbps)
+                        }
+                    }
+            metaIndex.edit().putString(key, json.toString()).apply()
+        }
+    }
+
+    /** Builds the metadata JSON of a freshly downloaded file with the selected tier and probed specs. */
+    private fun freshDownloadMetaJson(
+        song: Song,
+        qualityLevel: String?,
+        stats: DownloadAudioStats,
+        sizeBytes: Long,
+    ): String {
+        if (song.platform == MusicPlatform.Local) return ""
+        val key = song.platformKey
         val sourceId = song.sourceId.ifBlank { song.id.toString() }
         val json =
             JSONObject()
+                .put("recordVersion", 2)
                 .put("platform", song.platform.id)
                 .put("sourceId", sourceId)
                 .put("name", song.name)
@@ -266,14 +348,72 @@ internal class SharedMusic(
                 .put("album", song.album)
                 .put("albumId", song.albumId)
                 .put("artistId", song.artistId)
-                .put("durationMs", song.durationMs)
+                .put("durationMs", stats.durationMs.takeIf { it > 0L } ?: song.durationMs)
                 .put("coverUrl", song.coverUrl.orEmpty())
                 .put("platformExtra", song.platformExtra)
                 .put("albumSourceId", song.albumSourceId)
                 .put("artistSourceId", song.artistSourceId)
-                .put("bitrateKbps", song.bitrateKbps)
-        metaIndex.edit().putString(song.platformKey, json.toString()).apply()
+                .put("bitrateKbps", stats.bitrateKbps)
+                .put("sampleRateHz", stats.sampleRateHz)
+                .put("bitDepth", stats.bitDepth)
+                .put("codec", stats.codec)
+                .put("sizeBytes", sizeBytes.coerceAtLeast(0L))
+        if (!qualityLevel.isNullOrBlank()) json.put("qualityLevel", qualityLevel)
+        return json.toString()
     }
+
+    /**
+     * 音频信息展示用的下载音质档位。只认下载记录里明确保存的所选档位；旧记录没有档位时
+     * 返回 null，由音频规格字段展示可验证的实际编码参数，不借用播放器当前在线音质。
+     */
+    fun downloadQualityLabelFor(
+        song: Song,
+        fileUri: String? = null,
+    ): String? {
+        val key =
+            when {
+                song.platform != MusicPlatform.Local -> song.platformKey.takeIf { readMetaJson(it) != null }
+                else -> downloadKeyForUri(song.sourceId) ?: downloadKeyForUri(fileUri)
+            } ?: return null
+        val level = readMetaJson(key)?.optString("qualityLevel")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val quality = AudioQuality.entries.firstOrNull { it.level == level } ?: return null
+        return "${quality.label} · ${quality.shortLabel}"
+    }
+
+    /** 已有下载文件是否就是所选音质档位；没有档位记录的旧下载视为不匹配。 */
+    fun isDownloadedAtQuality(
+        song: Song,
+        qualityLevel: String?,
+    ): Boolean {
+        if (song.platform == MusicPlatform.Local) return true
+        if (uriFor(song) == null) return false
+        val requested = qualityLevel?.trim()?.takeIf { it.isNotEmpty() } ?: return true
+        val existing = readMetaJson(song.platformKey)?.optString("qualityLevel")?.trim()?.takeIf { it.isNotEmpty() }
+        return existing == requested
+    }
+
+    /** 本地扫描得到的已下载文件对应的远程身份（平台 / sourceId / 歌名等），用于关联歌词与元数据。 */
+    fun downloadOrigin(song: Song): Song? {
+        val key = resolveDownloadKey(song) ?: return null
+        readDownloadMeta(key)?.let { return it }
+        val parsed = parseDownloadKey(key) ?: return null
+        return song.copy(
+            id = parsed.second.toLongOrNull() ?: syntheticSongId(parsed.first, parsed.second),
+            platform = parsed.first,
+            sourceId = parsed.second,
+            downloaded = true,
+        )
+    }
+
+    private fun downloadKeyForUri(uri: String?): String? {
+        val value = uri?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return index.all.entries
+            .firstOrNull { (_, entry) -> entry == value }
+            ?.key
+    }
+
+    private fun readMetaJson(key: String): JSONObject? =
+        metaIndex.getString(key, null)?.let { raw -> runCatching { JSONObject(raw) }.getOrNull() }
 
     /**
      * Deletes the audio file and index records of a completed download. Returns the removed
@@ -357,7 +497,7 @@ internal class SharedMusic(
                 albumId = json.optLong("albumId", 0L),
                 durationMs = json.optLong("durationMs", 0L),
                 coverUrl = json.optString("coverUrl").takeIf { it.isNotBlank() },
-                bitrateKbps = json.optInt("bitrateKbps", 320),
+                bitrateKbps = json.optInt("bitrateKbps", 0).coerceAtLeast(0),
                 platform = platform,
                 sourceId = sourceId,
                 downloaded = true,
@@ -422,7 +562,7 @@ internal class SharedMusic(
                     resolver
                         .query(
                             uri,
-                            arrayOf("title", "_display_name", "artist", "album", "duration", "_size"),
+                            arrayOf("title", "_display_name", "artist", "album", "duration", "_size", "bitrate"),
                             null,
                             null,
                             null,
@@ -432,11 +572,12 @@ internal class SharedMusic(
                             } else {
                                 fallback.copy(
                                     name =
-                                        cursor.text("title")?.let(::withoutDownloadSuffix)
+                                        DownloadNamePolicy.cleanTitle(cursor.text("title"))
                                             ?: downloadTitle(cursor.text("_display_name") ?: displayName),
                                     artist = cursor.text("artist") ?: fallback.artist,
                                     album = cursor.text("album").orEmpty(),
                                     durationMs = cursor.number("duration").coerceAtLeast(0L),
+                                    bitrateKbps = (cursor.number("bitrate") / 1000L).toInt().coerceAtLeast(0),
                                     sizeBytes = cursor.number("_size").coerceAtLeast(0L),
                                 )
                             }
@@ -452,10 +593,14 @@ internal class SharedMusic(
 
             fun field(key: Int) = retriever.extractMetadata(key)?.trim()?.takeIf { it.isNotEmpty() }
             fallback.copy(
-                name = field(MediaMetadataRetriever.METADATA_KEY_TITLE) ?: fallback.name,
+                name = DownloadNamePolicy.cleanTitle(field(MediaMetadataRetriever.METADATA_KEY_TITLE)) ?: fallback.name,
                 artist = field(MediaMetadataRetriever.METADATA_KEY_ARTIST) ?: fallback.artist,
                 album = field(MediaMetadataRetriever.METADATA_KEY_ALBUM).orEmpty(),
                 durationMs = field(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L,
+                bitrateKbps =
+                    (field(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull()?.div(1000L) ?: 0L)
+                        .toInt()
+                        .coerceAtLeast(0),
             )
         } catch (_: Exception) {
             fallback
@@ -464,9 +609,7 @@ internal class SharedMusic(
         }
     }
 
-    private fun downloadTitle(displayName: String): String = withoutDownloadSuffix(displayName.substringBeforeLast('.'))
-
-    private fun withoutDownloadSuffix(name: String): String = downloadSuffix.replace(name, "").trim().ifBlank { "未知曲目" }
+    private fun downloadTitle(displayName: String): String = DownloadNamePolicy.cleanFileStem(displayName).ifBlank { "未知曲目" }
 
     /** 当前应用持有的只读持久授权树 URI；每次实时读取系统状态，不做缓存。 */
     private fun persistedReadTreeUris(): List<String> =
@@ -510,11 +653,19 @@ internal class SharedMusic(
     suspend fun download(
         song: Song,
         url: String,
+        qualityLevel: String? = null,
+        callbacks: DownloadProgressCallbacks = DownloadProgressCallbacks(),
     ): String =
         withContext(Dispatchers.IO) {
             downloadLock.withLock {
-                uriFor(song)?.let { return@withLock it }
                 if (song.platform == MusicPlatform.Local) throw IOException("本地歌曲不可下载")
+                val requestedQuality = qualityLevel?.trim()?.takeIf { it.isNotEmpty() }
+                val existingUri = uriFor(song)
+                if (existingUri != null) {
+                    val existingQuality =
+                        readMetaJson(song.platformKey)?.optString("qualityLevel")?.trim()?.takeIf { it.isNotEmpty() }
+                    if (requestedQuality == null || existingQuality == requestedQuality) return@withLock existingUri
+                }
                 if (Build.VERSION.SDK_INT < 29 && app.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
                     PackageManager.PERMISSION_GRANTED
                 ) {
@@ -532,23 +683,23 @@ internal class SharedMusic(
                     if (declaredLength == 0L) throw IOException("音源返回空文件")
                     connection.inputStream.buffered().use { input ->
                         val format = audioFormat(input, connection)
-                        val suffix = syntheticSongId(song.platform, song.sourceId.ifBlank { song.id.toString() }).toString(16)
-                        val label = listOf(song.name, song.artist).filter(String::isNotBlank).joinToString(" - ")
+                        val label = listOf(song.artist, song.name).filter(String::isNotBlank).joinToString(" - ")
                         val stem =
                             label
                                 .replace(unsafeFileChars, "_")
                                 .trim(' ', '.')
                                 .take(56)
                                 .ifBlank { "Explayer" }
-                        val name = "$stem [$suffix].${format.extension}"
-                        val result =
+                        // 不再向文件名追加 [十六进制id] 后缀；重名由 MediaStore / 旧版目录的 (n) 处理。
+                        val name = "$stem.${format.extension}"
+                        val publishedUri =
                             if (cover != null && ArtworkTagWriter.supports(format.extension)) {
                                 // 先下载到私有暂存文件并写入封面标签，再流式发布到 MediaStore / 公共目录；
                                 // 标签重写失败也不会把半成品暴露给系统媒体库。
                                 val stage = File.createTempFile(".explayer-art-", ".part", app.cacheDir)
                                 try {
                                     FileOutputStream(stage).use { output ->
-                                        copyComplete(input, output, declaredLength)
+                                        copyComplete(input, output, declaredLength, callbacks)
                                     }
                                     if (!ArtworkTagWriter.embed(stage, format.extension, cover)) {
                                         throw IOException("写入歌曲封面失败")
@@ -556,21 +707,49 @@ internal class SharedMusic(
                                     validateAudio(Uri.fromFile(stage))
                                     stage.inputStream().use { stagedInput ->
                                         if (Build.VERSION.SDK_INT >= 29) {
-                                            writeMediaStore(song.platformKey, name, format.mime, stagedInput, stage.length())
+                                            writeMediaStore(song, name, format.mime, stagedInput, stage.length())
                                         } else {
-                                            writeLegacy(song.platformKey, name, format.mime, stagedInput, stage.length())
+                                            writeLegacy(name, format.mime, stagedInput, stage.length())
                                         }
                                     }
                                 } finally {
                                     stage.delete()
                                 }
                             } else if (Build.VERSION.SDK_INT >= 29) {
-                                writeMediaStore(song.platformKey, name, format.mime, input, declaredLength)
+                                writeMediaStore(song, name, format.mime, input, declaredLength, callbacks)
                             } else {
-                                writeLegacy(song.platformKey, name, format.mime, input, declaredLength)
+                                writeLegacy(name, format.mime, input, declaredLength, callbacks)
                             }
-                        rememberDownloadMeta(song)
-                        result
+                        try {
+                            val stats = probeDownloadedStats(publishedUri)
+                            val sizeBytes = fileSizeOf(publishedUri)
+                            val freshMeta = freshDownloadMetaJson(song, requestedQuality, stats, sizeBytes)
+                            val key = song.platformKey
+                            synchronized(metaLock) {
+                                val oldMeta = metaIndex.getString(key, null)
+                                if (freshMeta.isNotEmpty() &&
+                                    !metaIndex.edit().putString(key, freshMeta).commit()
+                                ) {
+                                    throw IOException("无法保存下载记录")
+                                }
+                                try {
+                                    // 音频文件发布成功后才切换索引，失败时回滚元数据并保留旧文件。
+                                    persist(key, publishedUri)
+                                } catch (error: Throwable) {
+                                    val rollback = metaIndex.edit()
+                                    if (oldMeta == null) rollback.remove(key) else rollback.putString(key, oldMeta)
+                                    rollback.commit()
+                                    throw error
+                                }
+                            }
+                        } catch (error: Throwable) {
+                            runCatching { deleteMedia(publishedUri) }
+                            throw error
+                        }
+                        if (existingUri != null && existingUri != publishedUri.toString()) {
+                            runCatching { deleteMedia(Uri.parse(existingUri)) }
+                        }
+                        publishedUri.toString()
                     }
                 } finally {
                     connection.disconnect()
@@ -588,8 +767,13 @@ internal class SharedMusic(
             if (artworkBackfillPrefs.getInt("version", 0) >= targetVersion) return@withContext
             val knownByKey = knownSongs.filter { it.platform != MusicPlatform.Local }.associateBy { it.platformKey }
             var budget = MAX_ARTWORK_BACKFILL_PER_RUN
+            var deferred = false
+            var retryPending = false
             for ((key, entry) in index.all) {
-                if (budget <= 0) break
+                if (budget <= 0) {
+                    deferred = true
+                    break
+                }
                 currentCoroutineContext().ensureActive()
                 val value = entry as? String ?: continue
                 val uri = runCatching { Uri.parse(value) }.getOrNull() ?: continue
@@ -599,15 +783,26 @@ internal class SharedMusic(
                 val extension = downloadExtension(uri) ?: continue
                 if (!ArtworkTagWriter.supports(extension)) continue
                 if (runCatching { hasEmbeddedPicture(uri) }.getOrDefault(true)) continue
+                val attemptKey = "attempt_" + Integer.toHexString(key.hashCode())
+                val attempts = artworkBackfillPrefs.getInt(attemptKey, 0)
+                if (attempts >= MAX_ARTWORK_BACKFILL_ATTEMPTS) continue
                 budget--
                 val cover =
                     runCatching { withTimeoutOrNull(8_000L) { coverBytes(song) } }
                         .getOrNull()
                         ?.takeIf { it.isNotEmpty() }
-                        ?: continue
-                runCatching { rewriteEmbeddedArtwork(uri, extension, cover) }
+                val updated =
+                    cover != null &&
+                        runCatching { rewriteEmbeddedArtwork(uri, extension, cover) }.getOrDefault(false)
+                if (updated) {
+                    artworkBackfillPrefs.edit().remove(attemptKey).apply()
+                } else {
+                    retryPending = true
+                    artworkBackfillPrefs.edit().putInt(attemptKey, attempts + 1).apply()
+                }
             }
-            artworkBackfillPrefs.edit().putInt("version", targetVersion).apply()
+            // 还有条目因单轮预算或失败被延后时不写完成标记，下次扫描继续补齐；单条最多重试 3 次。
+            if (!deferred && !retryPending) artworkBackfillPrefs.edit().putInt("version", targetVersion).apply()
         }
 
     private fun hasEmbeddedPicture(uri: Uri): Boolean {
@@ -696,6 +891,114 @@ internal class SharedMusic(
         }
     }
 
+    private data class DownloadAudioStats(
+        val bitrateKbps: Int = 0,
+        val sampleRateHz: Int = 0,
+        val bitDepth: Int = 0,
+        val codec: String = "",
+        val durationMs: Long = 0L,
+    )
+
+    private fun probeDownloadedStats(uri: Uri): DownloadAudioStats {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(app, uri)
+
+            fun long(key: Int): Long =
+                retriever
+                    .extractMetadata(key)
+                    ?.trim()
+                    ?.toLongOrNull()
+                    ?.takeIf { it > 0L } ?: 0L
+            val mime =
+                if (Build.VERSION.SDK_INT >= 23) {
+                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)?.trim().orEmpty()
+                } else {
+                    ""
+                }
+            DownloadAudioStats(
+                bitrateKbps = (long(MediaMetadataRetriever.METADATA_KEY_BITRATE) / 1000L).toInt(),
+                sampleRateHz = long(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE).toInt(),
+                bitDepth =
+                    if (Build.VERSION.SDK_INT >= 31) {
+                        long(MediaMetadataRetriever.METADATA_KEY_BITS_PER_SAMPLE).toInt()
+                    } else {
+                        0
+                    },
+                codec = codecLabel(mime),
+                durationMs = long(MediaMetadataRetriever.METADATA_KEY_DURATION),
+            )
+        } catch (_: Exception) {
+            DownloadAudioStats()
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
+
+    private fun codecLabel(mime: String): String =
+        when (mime.trim().lowercase(Locale.ROOT)) {
+            "audio/mpeg", "audio/mp3" -> "MP3"
+            "audio/flac", "audio/x-flac" -> "FLAC"
+            "audio/mp4", "audio/mp4a-latm", "audio/aac", "audio/aacp" -> "AAC"
+            "audio/ogg", "audio/opus", "audio/vorbis" -> if ("opus" in mime.lowercase(Locale.ROOT)) "Opus" else "OGG"
+            "audio/wav", "audio/x-wav", "audio/wave" -> "WAV"
+            else -> ""
+        }
+
+    private fun fileSizeOf(uri: Uri): Long =
+        try {
+            when (uri.scheme) {
+                ContentResolver.SCHEME_CONTENT -> {
+                    resolver.query(uri, arrayOf(MediaStore.MediaColumns.SIZE), null, null, null)?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getLong(0).coerceAtLeast(0L) else 0L
+                    } ?: 0L
+                }
+
+                ContentResolver.SCHEME_FILE -> {
+                    uri.path
+                        ?.let(::File)
+                        ?.length()
+                        ?.coerceAtLeast(0L) ?: 0L
+                }
+
+                else -> {
+                    0L
+                }
+            }
+        } catch (_: RuntimeException) {
+            0L
+        }
+
+    private fun isDefinitelyMissing(uri: Uri): Boolean =
+        try {
+            when (uri.scheme) {
+                ContentResolver.SCHEME_CONTENT -> {
+                    val descriptor = resolver.openAssetFileDescriptor(uri, "r")
+                    if (descriptor == null) {
+                        true
+                    } else {
+                        descriptor.use { it.length == 0L }
+                    }
+                }
+
+                ContentResolver.SCHEME_FILE -> {
+                    uri.path?.let(::File)?.let { !it.exists() } ?: true
+                }
+
+                else -> {
+                    true
+                }
+            }
+        } catch (_: java.io.FileNotFoundException) {
+            true
+        } catch (_: SecurityException) {
+            false
+        } catch (_: IllegalArgumentException) {
+            true
+        } catch (_: IOException) {
+            false
+        }
+
     private fun isReadable(uri: Uri): Boolean =
         try {
             when (uri.scheme) {
@@ -715,18 +1018,22 @@ internal class SharedMusic(
 
     @android.annotation.TargetApi(29)
     private suspend fun writeMediaStore(
-        key: String,
+        song: Song,
         name: String,
         mime: String,
         input: InputStream,
         declaredLength: Long,
-    ): String {
+        callbacks: DownloadProgressCallbacks = DownloadProgressCallbacks(),
+    ): Uri {
         val values =
             ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, name)
                 put(MediaStore.MediaColumns.MIME_TYPE, mime)
                 put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_MUSIC + "/Explayer/")
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
+                put(MediaStore.Audio.Media.TITLE, song.name)
+                put(MediaStore.Audio.Media.ARTIST, song.artist)
+                put(MediaStore.Audio.Media.ALBUM, song.album)
             }
         val uri =
             resolver.insert(MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)
@@ -734,14 +1041,19 @@ internal class SharedMusic(
         var saved = false
         try {
             val output = resolver.openOutputStream(uri, "w") ?: throw IOException("无法写入音乐文件")
-            output.buffered().use { copyComplete(input, it, declaredLength) }
+            output.buffered().use { copyComplete(input, it, declaredLength, callbacks) }
             validateAudio(uri)
             currentCoroutineContext().ensureActive()
-            val ready = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+            val ready =
+                ContentValues().apply {
+                    put(MediaStore.MediaColumns.IS_PENDING, 0)
+                    put(MediaStore.Audio.Media.TITLE, song.name)
+                    put(MediaStore.Audio.Media.ARTIST, song.artist)
+                    put(MediaStore.Audio.Media.ALBUM, song.album)
+                }
             if (resolver.update(uri, ready, null, null) != 1) throw IOException("无法发布音乐文件")
-            val result = persist(key, uri)
             saved = true
-            return result
+            return uri
         } finally {
             if (!saved) runCatching { resolver.delete(uri, null, null) }
         }
@@ -749,12 +1061,12 @@ internal class SharedMusic(
 
     @Suppress("DEPRECATION")
     private suspend fun writeLegacy(
-        key: String,
         name: String,
         mime: String,
         input: InputStream,
         declaredLength: Long,
-    ): String {
+        callbacks: DownloadProgressCallbacks = DownloadProgressCallbacks(),
+    ): Uri {
         val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), "Explayer")
         if (!dir.isDirectory && !dir.mkdirs() && !dir.isDirectory) throw IOException("无法创建音乐目录")
         // Hidden staging file on the same volume keeps a partial transfer out of MediaStore.
@@ -763,7 +1075,7 @@ internal class SharedMusic(
         var saved = false
         try {
             FileOutputStream(stage).use { output ->
-                copyComplete(input, output, declaredLength)
+                copyComplete(input, output, declaredLength, callbacks)
                 output.fd.sync()
             }
             validateAudio(Uri.fromFile(stage))
@@ -777,11 +1089,10 @@ internal class SharedMusic(
                     }.first { !it.exists() }
             if (!stage.renameTo(target)) throw IOException("无法发布音乐文件")
             published = target
-            val result = persist(key, Uri.fromFile(target))
             saved = true
             // Playback can use the file URI immediately while MediaStore indexes it.
             runCatching { MediaScannerConnection.scanFile(app, arrayOf(target.absolutePath), arrayOf(mime), null) }
-            return result
+            return Uri.fromFile(target)
         } finally {
             stage.delete()
             if (!saved) published?.delete()
@@ -793,8 +1104,11 @@ internal class SharedMusic(
         uri: Uri,
     ): String =
         uri.toString().also { value ->
+            val previous = index.getString(key, null)
             if (!index.edit().putString(key, value).commit()) {
-                index.edit().remove(key).apply()
+                val rollback = index.edit()
+                if (previous == null) rollback.remove(key) else rollback.putString(key, previous)
+                rollback.commit()
                 throw IOException("无法保存下载记录")
             }
         }
@@ -803,9 +1117,13 @@ internal class SharedMusic(
         input: InputStream,
         output: OutputStream,
         declaredLength: Long,
+        callbacks: DownloadProgressCallbacks = DownloadProgressCallbacks(),
     ) {
+        val totalBytes = declaredLength.takeIf { it > 0L }
         val buffer = ByteArray(64 * 1024)
         var received = 0L
+        var lastReportNanos = 0L
+        var reported = false
         while (true) {
             currentCoroutineContext().ensureActive()
             val count = input.read(buffer)
@@ -813,11 +1131,21 @@ internal class SharedMusic(
             received += count
             if (declaredLength >= 0 && received > declaredLength) throw IOException("下载大小与音源声明不符")
             output.write(buffer, 0, count)
+            if (count > 0) {
+                val now = System.nanoTime()
+                if (!reported || now - lastReportNanos >= DOWNLOAD_PROGRESS_INTERVAL_MS * 1_000_000L) {
+                    reported = true
+                    lastReportNanos = now
+                    callbacks.onProgress(received, totalBytes)
+                }
+            }
         }
         if (received == 0L || (declaredLength >= 0 && received != declaredLength)) {
             throw IOException("下载文件为空或传输不完整")
         }
         output.flush()
+        callbacks.onProgress(received, totalBytes)
+        callbacks.onFinalizing()
     }
 
     private fun validateAudio(uri: Uri) {
@@ -937,8 +1265,8 @@ internal class SharedMusic(
 
     companion object {
         private const val MAX_ARTWORK_BACKFILL_PER_RUN = 24
+        private const val MAX_ARTWORK_BACKFILL_ATTEMPTS = 3
         private val downloadLock = Mutex()
-        private val downloadSuffix = Regex(""" \[-?[a-f0-9]+\](?: \(\d+\))?$""")
         private val unsafeFileChars = Regex("[\\\\/:*?\"<>|\\p{Cntrl}]")
         private val formats =
             mapOf(

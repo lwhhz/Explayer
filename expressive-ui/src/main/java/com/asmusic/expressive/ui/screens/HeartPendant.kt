@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Surface
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,7 +23,6 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -37,6 +37,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
@@ -51,6 +52,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
@@ -217,6 +219,8 @@ internal fun HeartPendantOverlay(
     modifier: Modifier = Modifier,
     previewBottomInset: Dp = 0.dp,
     previewContent: (@Composable (Float) -> Unit)? = null,
+    enabled: Boolean = true,
+    active: Boolean = true,
 ) {
     BoxWithConstraints(modifier.fillMaxSize().clipToBounds()) {
         val widthDp = maxWidth.value
@@ -291,7 +295,7 @@ internal fun HeartPendantOverlay(
             settledGravity = gravity
         }
 
-        DisposableEffect(lifecycleOwner, context, gravityTracker) {
+        DisposableEffect(lifecycleOwner, context, gravityTracker, active) {
             val sensorManager =
                 runCatching { context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager }
                     .getOrNull()
@@ -310,7 +314,7 @@ internal fun HeartPendantOverlay(
             }
 
             fun registerListener(force: Boolean = false) {
-                if (sensor == null) return
+                if (!active || sensor == null) return
                 if (registered && !force) return
                 if (registered) unregisterListener()
                 gravityTracker.resetFilter()
@@ -327,6 +331,7 @@ internal fun HeartPendantOverlay(
 
             val observer =
                 LifecycleEventObserver { _, event ->
+                    if (!active) return@LifecycleEventObserver
                     when (event) {
                         // Force a fresh registration on every resume: returning from the background
                         // must resume gravity tracking even if a previous registration went stale.
@@ -338,8 +343,10 @@ internal fun HeartPendantOverlay(
                     }
                 }
             lifecycleOwner.lifecycle.addObserver(observer)
-            if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            if (active && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                 registerListener()
+            } else {
+                unregisterListener()
             }
             onDispose {
                 unregisterListener()
@@ -351,8 +358,8 @@ internal fun HeartPendantOverlay(
         // simulation wakes whenever real gravity drifts away from the settled direction. Using
         // snapshotFlow (instead of a callback captured in DisposableEffect) keeps this reactive
         // across rotations, drags and pause/resume instead of freezing on a stale state delegate.
-        LaunchedEffect(gravityTracker, dragging, anchorXDp) {
-            if (dragging) return@LaunchedEffect
+        LaunchedEffect(gravityTracker, dragging, anchorXDp, active) {
+            if (!active || dragging) return@LaunchedEffect
             snapshotFlow { gravityTracker.gravity }.collect { newGravity ->
                 if (!dragging && !simulationActive && newGravity.differsSignificantlyFrom(settledGravity)) {
                     simulationActive = true
@@ -388,8 +395,14 @@ internal fun HeartPendantOverlay(
             simulationActive = true
         }
 
-        LaunchedEffect(dragging, simulationActive, anchorXDp, damping) {
-            if (dragging || !simulationActive) return@LaunchedEffect
+        LaunchedEffect(enabled) {
+            // If interaction is suspended mid-drag (for example while the player sheet takes over),
+            // release the pendant back into its physics simulation instead of leaving it stuck.
+            if (!enabled && dragging) finishDrag()
+        }
+
+        LaunchedEffect(dragging, simulationActive, anchorXDp, damping, active) {
+            if (!active || dragging || !simulationActive) return@LaunchedEffect
             var lastNanos = 0L
             while (isActive) {
                 var dt = 0f
@@ -518,93 +531,100 @@ internal fun HeartPendantOverlay(
                             (posY * densityScale - halfTouchPx).roundToInt(),
                         )
                     }.size(PENDANT_TOUCH_SIZE_DP.dp)
-                    .semantics {
-                        role = Role.Button
-                        contentDescription = "心动模式挂件"
-                        onClick(label = "打开心动模式") {
-                            currentOnPullOpen(0f, 0f)
-                            true
-                        }
-                    }.pointerInput(anchorXDp, widthDp, heightDp, triggerDistanceDp, densityScale) {
-                        var lastDragTimeNanos = 0L
-                        detectDragGestures(
-                            onDragStart = {
-                                lastDragTimeNanos = System.nanoTime()
-                                dragTriggered = false
-                                dragging = true
-                                simulationActive = false
-                                velX = 0f
-                                velY = 0f
-                                pullProgress = 0f
-                                previewUnlocked = false
-                                retracting = false
-                                retractFraction = 0f
-                            },
-                            onDrag = { change, dragAmount ->
-                                change.consume()
-                                val dxDp = dragAmount.x / densityScale
-                                val dyDp = dragAmount.y / densityScale
-                                val now = System.nanoTime()
-                                val dt = ((now - lastDragTimeNanos) / 1_000_000_000f).coerceIn(0.004f, 0.05f)
-                                lastDragTimeNanos = now
-                                val instVx = (dxDp / dt).coerceIn(-1800f, 1800f)
-                                val instVy = (dyDp / dt).coerceIn(-1800f, 1800f)
-                                velX = velX * 0.35f + instVx * 0.65f
-                                velY = velY * 0.35f + instVy * 0.65f
-                                val maxXDp = (widthDp - PENDANT_BADGE_RADIUS_DP).coerceAtLeast(PENDANT_BADGE_RADIUS_DP)
-                                val maxYDp = (heightDp - PENDANT_BADGE_RADIUS_DP).coerceAtLeast(PENDANT_BADGE_RADIUS_DP)
-                                posX = (posX + dxDp).coerceIn(PENDANT_BADGE_RADIUS_DP, maxXDp)
-                                posY = (posY + dyDp).coerceIn(PENDANT_BADGE_RADIUS_DP, maxYDp)
-                                val dist = hypot(posX - anchorXDp, posY - anchorYDp)
-                                val progress = progressFor(dist)
-                                if (!dragTriggered && progress != pullProgress) {
-                                    pullProgress = progress
+                    .then(
+                        if (enabled) {
+                            Modifier
+                                .semantics {
+                                    role = Role.Button
+                                    contentDescription = "心动模式挂件"
+                                    onClick(label = "打开心动模式") {
+                                        currentOnPullOpen(0f, 0f)
+                                        true
+                                    }
+                                }.pointerInput(anchorXDp, widthDp, heightDp, triggerDistanceDp, densityScale) {
+                                    var lastDragTimeNanos = 0L
+                                    detectDragGestures(
+                                        onDragStart = {
+                                            lastDragTimeNanos = System.nanoTime()
+                                            dragTriggered = false
+                                            dragging = true
+                                            simulationActive = false
+                                            velX = 0f
+                                            velY = 0f
+                                            pullProgress = 0f
+                                            previewUnlocked = false
+                                            retracting = false
+                                            retractFraction = 0f
+                                        },
+                                        onDrag = { change, dragAmount ->
+                                            change.consume()
+                                            val dxDp = dragAmount.x / densityScale
+                                            val dyDp = dragAmount.y / densityScale
+                                            val now = System.nanoTime()
+                                            val dt = ((now - lastDragTimeNanos) / 1_000_000_000f).coerceIn(0.004f, 0.05f)
+                                            lastDragTimeNanos = now
+                                            val instVx = (dxDp / dt).coerceIn(-1800f, 1800f)
+                                            val instVy = (dyDp / dt).coerceIn(-1800f, 1800f)
+                                            velX = velX * 0.35f + instVx * 0.65f
+                                            velY = velY * 0.35f + instVy * 0.65f
+                                            val maxXDp = (widthDp - PENDANT_BADGE_RADIUS_DP).coerceAtLeast(PENDANT_BADGE_RADIUS_DP)
+                                            val maxYDp = (heightDp - PENDANT_BADGE_RADIUS_DP).coerceAtLeast(PENDANT_BADGE_RADIUS_DP)
+                                            posX = (posX + dxDp).coerceIn(PENDANT_BADGE_RADIUS_DP, maxXDp)
+                                            posY = (posY + dyDp).coerceIn(PENDANT_BADGE_RADIUS_DP, maxYDp)
+                                            val dist = hypot(posX - anchorXDp, posY - anchorYDp)
+                                            val progress = progressFor(dist)
+                                            if (!dragTriggered && progress != pullProgress) {
+                                                pullProgress = progress
+                                            }
+                                            if (!dragTriggered && dist >= triggerDistanceDp) {
+                                                dragTriggered = true
+                                                val launchVelocity = velY.coerceIn(0f, PENDANT_MAX_LAUNCH_VELOCITY_DP)
+                                                val startPreview = if (previewUnlocked) progress else 0f
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                currentOnPullOpen(launchVelocity, startPreview)
+                                            }
+                                        },
+                                        onDragEnd = {
+                                            finishDrag()
+                                        },
+                                        onDragCancel = {
+                                            finishDrag()
+                                        },
+                                    )
                                 }
-                                if (!dragTriggered && dist >= triggerDistanceDp) {
-                                    dragTriggered = true
-                                    val launchVelocity = velY.coerceIn(0f, PENDANT_MAX_LAUNCH_VELOCITY_DP)
-                                    val startPreview = if (previewUnlocked) progress else 0f
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    currentOnPullOpen(launchVelocity, startPreview)
-                                }
-                            },
-                            onDragEnd = {
-                                finishDrag()
-                            },
-                            onDragCancel = {
-                                finishDrag()
-                            },
-                        )
-                    },
+                        } else {
+                            Modifier.clearAndSetSemantics {}
+                        },
+                    ),
             contentAlignment = Alignment.Center,
         ) {
-            Surface(
+            // Plain clipped Box instead of Surface: a hidden pendant layer must never add a
+            // pointer target over player controls underneath, while still staying drawable for
+            // the fade-out transition.
+            Box(
                 modifier =
-                    Modifier.size(badgeSize).graphicsLayer {
-                        val dx = posX - anchorXDp
-                        val dy = (posY - previewBottomYDp).coerceAtLeast(1f)
-                        val swingDegrees = Math.toDegrees(atan2(dx, dy).toDouble()).toFloat()
-                        rotationZ = (swingDegrees * 0.45f).coerceIn(-32f, 32f)
-                        val ropeLength = hypot(dx, dy)
-                        val stretch = progressFor(ropeLength)
-                        val badgeScale = 1f + 0.07f * stretch
-                        scaleX = badgeScale
-                        scaleY = badgeScale
-                    },
-                shape = badgeShape,
-                color = badgeContainer,
-                contentColor = badgeContent,
-                // Cookie9Sided shares the same concave polygon family; keep the badge flat like the Material 3
-// Expressive shape palette so RenderThread never tessellates a heavy elevation shadow.
-                shadowElevation = 0.dp,
+                    Modifier
+                        .size(badgeSize)
+                        .graphicsLayer {
+                            val dx = posX - anchorXDp
+                            val dy = (posY - previewBottomYDp).coerceAtLeast(1f)
+                            val swingDegrees = Math.toDegrees(atan2(dx, dy).toDouble()).toFloat()
+                            rotationZ = (swingDegrees * 0.45f).coerceIn(-32f, 32f)
+                            val ropeLength = hypot(dx, dy)
+                            val stretch = progressFor(ropeLength)
+                            val badgeScale = 1f + 0.07f * stretch
+                            scaleX = badgeScale
+                            scaleY = badgeScale
+                        }.clip(badgeShape)
+                        .background(badgeContainer),
+                contentAlignment = Alignment.Center,
             ) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.Favorite,
-                        contentDescription = null,
-                        modifier = Modifier.size(21.dp),
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Rounded.Favorite,
+                    contentDescription = null,
+                    tint = badgeContent,
+                    modifier = Modifier.size(21.dp),
+                )
             }
         }
     }

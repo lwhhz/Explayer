@@ -1073,4 +1073,6 @@ data class MusicPorts(
     val localTagEditor: LocalTagEditorPort = LocalTagEditorPort.Unsupported,
     /** 播放页音频规格与歌曲标签 / Signal Path 弹窗数据。 */
     val audioInfo: AudioInfoPort = EmptyAudioInfoPort,
+    /** 进行中的下载任务流；未接入时始终为空。 */
+    val downloadTasks: DownloadTasksPort = DownloadTasksPort.Empty,
 )

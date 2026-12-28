@@ -6,6 +6,7 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -72,6 +73,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -131,6 +133,8 @@ import com.asmusic.expressive.ui.design.LocalPlaylistCoverShapeIds
 import com.asmusic.expressive.ui.design.LocalReduceMotion
 import com.asmusic.expressive.ui.design.LyricsIndex
 import com.asmusic.expressive.ui.design.PlaybackShapeGlyph
+import com.asmusic.expressive.ui.design.PlayerOverlayTransitionInput
+import com.asmusic.expressive.ui.design.PlayerOverlayTransitionPolicy
 import com.asmusic.expressive.ui.design.PlayerSheetState
 import com.asmusic.expressive.ui.design.PlaylistCoverShapeOption
 import com.asmusic.expressive.ui.design.coverDerivedColorScheme
@@ -326,13 +330,16 @@ private fun AppShell(
     LaunchedEffect(state.tab, activeRoute) {
         if (heartPageVisible) requestCloseHeartPage()
     }
-    val topLevelOverlayVisible = activeRoute == null && !state.playerExpanded && !sheet.overlayActive
+    // Threshold-derived booleans keep the shell from recomposing every frame while the sheet drags.
+    val sheetAtTop by remember(sheet) { derivedStateOf { sheet.progress <= 0.001f } }
+    val sheetAtPlayer by remember(sheet) { derivedStateOf { sheet.progress >= 0.999f } }
 
     // One progress drives open and close for every entry point (dock swipe, page swipe, arrow, back).
     LaunchedEffect(state.playerExpanded) {
         if (state.playerExpanded) {
             sheet.settle(1f, reduceMotion)
         } else if (sheet.overlayActive || sheet.progress > 0f) {
+            sheet.markExitIntent()
             sheet.settle(0f, reduceMotion)
         }
     }
@@ -395,6 +402,19 @@ private fun AppShell(
                 }
 
             if (wide) {
+                val widePendantLayer =
+                    PlayerOverlayTransitionPolicy.resolve(
+                        PlayerOverlayTransitionInput(
+                            topLevelRoute = activeRoute == null,
+                            heartPageVisible = heartPageVisible,
+                            hasContinuousSheet = false,
+                            playerExpanded = state.playerExpanded,
+                            sheetOverlayActive = sheet.overlayActive,
+                            sheetAtTop = sheetAtTop,
+                            sheetAtPlayer = sheetAtPlayer,
+                            exitIntent = sheet.exitIntent,
+                        ),
+                    )
                 // Medium/expanded windows keep the list visible and dock the player as a side panel.
                 Box(Modifier.fillMaxSize().expressiveSafeDrawingPadding()) {
                     Row(Modifier.fillMaxSize()) {
@@ -422,7 +442,7 @@ private fun AppShell(
                                         startPreviewProgress = heartPageLaunchPreview,
                                         initialVelocityDp = heartPageLaunchVelocity,
                                     )
-                                } else if (topLevelOverlayVisible) {
+                                } else if (widePendantLayer.visible) {
                                     HeartPendantOverlay(
                                         onPullOpen = ::openHeartPage,
                                         modifier = Modifier.fillMaxSize(),
@@ -432,6 +452,7 @@ private fun AppShell(
                                                 modifier = Modifier.fillMaxSize(),
                                             )
                                         },
+                                        enabled = widePendantLayer.interactive,
                                     )
                                 }
                             }
@@ -478,7 +499,7 @@ private fun AppShell(
                 // Phone layout: page content fills the whole window and scrolls behind the floating
                 // dock/navigation surfaces (no opaque backing strip); the bars are drawn on top in
                 // a bottom-aligned overlay column.
-                Box(Modifier.fillMaxSize().expressiveSafeDrawingPadding().then(baseSemanticsModifier)) {
+                Box(Modifier.fillMaxSize().expressiveSafeDrawingPadding()) {
                     val bottomOverlayInset =
                         (if (state.player.current != null) 88.dp else 0.dp) +
                             (if (activeRoute == null) 92.dp else 0.dp)
@@ -488,7 +509,7 @@ private fun AppShell(
                         activeRoute = activeRoute,
                         reduceMotion = reduceMotion,
                         bottomOverlayInset = bottomOverlayInset,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().then(baseSemanticsModifier),
                     )
                     Column(
                         modifier =
@@ -502,7 +523,7 @@ private fun AppShell(
                                         x = 0,
                                         y = (navSlotHeightPx * (1f - dockVisibility.value)).roundToInt(),
                                     )
-                                },
+                                }.then(baseSemanticsModifier),
                     ) {
                         if (state.player.current != null) {
                             MiniPlayerBar(
@@ -547,19 +568,6 @@ private fun AppShell(
                             startPreviewProgress = heartPageLaunchPreview,
                             initialVelocityDp = heartPageLaunchVelocity,
                         )
-                    } else if (topLevelOverlayVisible) {
-                        HeartPendantOverlay(
-                            onPullOpen = ::openHeartPage,
-                            modifier = Modifier.fillMaxSize(),
-                            previewBottomInset = bottomOverlayInset,
-                            previewContent = { peekFraction ->
-                                HeartModePreviewOverlay(
-                                    peekFraction = peekFraction,
-                                    bottomInset = bottomOverlayInset,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            },
-                        )
                     }
                 }
                 if (sheet.overlayActive && state.player.current != null) {
@@ -570,6 +578,66 @@ private fun AppShell(
                         miniBarBounds = miniBarBounds,
                         modifier = Modifier.fillMaxSize(),
                     )
+                }
+                val phonePendantLayer =
+                    PlayerOverlayTransitionPolicy.resolve(
+                        PlayerOverlayTransitionInput(
+                            topLevelRoute = activeRoute == null,
+                            heartPageVisible = heartPageVisible,
+                            hasContinuousSheet = true,
+                            playerExpanded = state.playerExpanded,
+                            sheetOverlayActive = sheet.overlayActive,
+                            sheetAtTop = sheetAtTop,
+                            sheetAtPlayer = sheetAtPlayer,
+                            exitIntent = sheet.exitIntent,
+                        ),
+                    )
+                val pendantBottomOverlayInset =
+                    (if (state.player.current != null) 88.dp else 0.dp) +
+                        (if (activeRoute == null) 92.dp else 0.dp)
+                if (phonePendantLayer.composed) {
+                    val pendantAlpha by
+                        animateFloatAsState(
+                            targetValue = if (phonePendantLayer.visible) 1f else 0f,
+                            animationSpec =
+                                tween(
+                                    durationMillis = if (reduceMotion) 0 else 220,
+                                    easing = FastOutSlowInEasing,
+                                ),
+                            label = "heart-pendant-alpha",
+                        )
+                    // Rendered above PlayerSheetOverlay so the pendant remains visible over the
+                    // expanding sheet and from the first exit intent through the collapse. Its
+                    // composition is kept alive while entering the player so physics state survives.
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    alpha = pendantAlpha
+                                }.then(
+                                    if (phonePendantLayer.interactive) {
+                                        Modifier
+                                    } else {
+                                        Modifier.clearAndSetSemantics {}
+                                    },
+                                ),
+                    ) {
+                        HeartPendantOverlay(
+                            onPullOpen = ::openHeartPage,
+                            modifier = Modifier.fillMaxSize(),
+                            previewBottomInset = pendantBottomOverlayInset,
+                            previewContent = { peekFraction ->
+                                HeartModePreviewOverlay(
+                                    peekFraction = peekFraction,
+                                    bottomInset = pendantBottomOverlayInset,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            },
+                            enabled = phonePendantLayer.interactive,
+                            active = phonePendantLayer.visible,
+                        )
+                    }
                 }
             }
 

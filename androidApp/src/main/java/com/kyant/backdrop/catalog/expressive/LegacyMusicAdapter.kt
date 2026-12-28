@@ -33,6 +33,8 @@ import com.asmusic.expressive.ui.port.CommentsPort
 import com.asmusic.expressive.ui.port.CoverColorModeUi
 import com.asmusic.expressive.ui.port.DetailUi
 import com.asmusic.expressive.ui.port.DownloadQualityUi
+import com.asmusic.expressive.ui.port.DownloadTaskUi
+import com.asmusic.expressive.ui.port.DownloadTasksPort
 import com.asmusic.expressive.ui.port.FolderPlaylistMeta
 import com.asmusic.expressive.ui.port.HeartModeEntryUi
 import com.asmusic.expressive.ui.port.ImportFlowArguments
@@ -161,6 +163,7 @@ class LegacyMusicAdapter(
         onResult(FolderPickResult.Failed("当前环境不支持选择文件夹"))
     },
     private val externalTagEditHost: ExternalTagEditHost = ExternalTagEditHost.Unsupported,
+    private val downloadTasksFlow: StateFlow<List<DownloadTaskUi>> = MutableStateFlow(emptyList()),
 ) {
     private val appContext = context.applicationContext
     private val state: MusicState = bridge.state
@@ -724,7 +727,13 @@ class LegacyMusicAdapter(
             } else {
                 null
             }
-        val qualityLabel = quality?.let { "${it.label} · ${it.shortLabel}" }
+        // 本地 / 已下载文件只使用下载记录里该文件所选档位，不借用播放器当前在线音质。
+        val qualityLabel =
+            if (localLike) {
+                runCatching { sharedMusic.downloadQualityLabelFor(song, fileUri) }.getOrNull()
+            } else {
+                quality?.let { "${it.label} · ${it.shortLabel}" }
+            }
         val outputDevice = outputDeviceLabel()
         val fileLocation =
             if (localLike) {
@@ -936,6 +945,11 @@ class LegacyMusicAdapter(
             channels = channelCount,
         )
 
+    private val downloadTasksPort: DownloadTasksPort =
+        object : DownloadTasksPort {
+            override val tasks: StateFlow<List<DownloadTaskUi>> = downloadTasksFlow
+        }
+
     val ports: MusicPorts by lazy {
         MusicPorts(
             player = playerPort,
@@ -954,6 +968,7 @@ class LegacyMusicAdapter(
             messages = bridgeMessages,
             localLibraryChanges = localLibraryChanges,
             localTagEditor = LocalTagEditorPort { uri -> editLocalTagsExternally(uri) },
+            downloadTasks = downloadTasksPort,
         )
     }
 
@@ -1950,6 +1965,21 @@ class LegacyMusicAdapter(
                     }
                     val song =
                         if (original.platform == MusicPlatform.Local) {
+                            // 已下载文件优先按下载记录关联远程身份，直接读取持久歌词库（离线也可用）。
+                            val origin = runCatching { sharedMusic.downloadOrigin(original) }.getOrNull()
+                            if (origin != null) {
+                                val stored =
+                                    try {
+                                        bridge.lyricFor(origin).orEmpty()
+                                    } catch (cancellation: CancellationException) {
+                                        throw cancellation
+                                    } catch (_: Throwable) {
+                                        emptyList()
+                                    }
+                                if (stored.isNotEmpty()) {
+                                    return@withContext LyricsUi(trackKey = track.key, lines = stored.map { it.toPortLine() })
+                                }
+                            }
                             // Local files have no platform id: match them online first, then reuse the
                             // matched catalogue entry for lyrics.
                             val match =

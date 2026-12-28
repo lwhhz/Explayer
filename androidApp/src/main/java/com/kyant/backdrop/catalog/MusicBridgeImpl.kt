@@ -139,6 +139,9 @@ class MusicBridgeImpl(
     /** 入队去重集合；调用方可能来自任意线程（快速连点 / 后台续传），故用并发集合。 */
     private val queuedDownloads: MutableSet<String> = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap())
 
+    /** 进行中下载任务的可观察状态；Expressive 端口只读收集它。 */
+    internal val downloadTaskTracker = DownloadTaskTracker()
+
     override fun hasLocalMusicPermission(): Boolean = localLibrary.hasPermission()
 
     override fun requestLocalMusicPermission(onResult: (Boolean) -> Unit) {
@@ -164,8 +167,10 @@ class MusicBridgeImpl(
 
     override suspend fun deleteDownloadedSong(song: Song): Boolean =
         withContext(Dispatchers.IO) {
+            // 从「本地歌曲」入口删除时 song 是 Local 身份，先取回对应的远程身份再清理持久歌词。
+            val origin = runCatching { localLibrary.downloadOrigin(song) }.getOrNull() ?: song
             val deleted = localLibrary.deleteDownload(song)
-            if (deleted) runCatching { onlineLyricEngine.forgetPersistent(song) }
+            if (deleted) runCatching { onlineLyricEngine.forgetPersistent(origin) }
             deleted
         }
 
@@ -192,16 +197,21 @@ class MusicBridgeImpl(
             },
             tryEnqueue = { key -> queuedDownloads.add(key) },
             dequeue = { key -> queuedDownloads.remove(key) },
-            isAlreadyStored = { song -> withContext(Dispatchers.IO) { localLibrary.uriFor(song) } != null },
+            isAlreadyStored = { song, qualityLevel ->
+                withContext(Dispatchers.IO) { localLibrary.isDownloadedAtQuality(song, qualityLevel) }
+            },
             resolveUrl = { song, qualityLevel ->
                 resolveUrl(song, updatePlaybackQuality = false, qualityLevel = qualityLevel)
             },
-            download = { song, url -> localLibrary.download(song, url) },
-            markDownloaded = { song -> localLibrary.markDownloaded(song) },
-            onDownloaded = { song ->
-                // 下载完成即并行预取逐字歌词，成功后写入 filesDir 下的持久歌词库，离线播放也能用。
-                scope.launch { onlineLyricEngine.prefetchForDownload(song) }
+            download = { song, url, qualityLevel, callbacks ->
+                localLibrary.download(song, url, qualityLevel, callbacks)
             },
+            markDownloaded = { song -> localLibrary.markDownloaded(song) },
+            prefetchLyrics = { song ->
+                // 在下载任务内受控等待歌词与逐字歌词写入持久歌词库，不再作为下载完成后的旁路协程。
+                onlineLyricEngine.prefetchForDownload(song)
+            },
+            tracker = downloadTaskTracker,
             notify = { message -> showToast(message) },
             runAsync = { block -> scope.launch { block() } },
             reportFailure = { error ->

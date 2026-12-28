@@ -59,7 +59,18 @@ internal class LocalLibraryRepository(
     suspend fun download(
         song: Song,
         url: String,
-    ): String = shared.download(song, url)
+        qualityLevel: String? = null,
+        callbacks: DownloadProgressCallbacks = DownloadProgressCallbacks(),
+    ): String = shared.download(song, url, qualityLevel, callbacks)
+
+    /** 下载记录中是否存在同档位文件；不同档位允许重新下载并替换旧文件。 */
+    fun isDownloadedAtQuality(
+        song: Song,
+        qualityLevel: String?,
+    ): Boolean = shared.isDownloadedAtQuality(song, qualityLevel)
+
+    /** 已下载文件对应的远程歌曲身份（平台 / sourceId / 干净标题），用于关联持久歌词。 */
+    fun downloadOrigin(song: Song): Song? = shared.downloadOrigin(song)
 
     /** 为 Explayer 目录里早先下载、未内嵌封面的歌曲做一次轻量补齐（每进程一次，限量）。 */
     suspend fun backfillEmbeddedArtwork(knownSongs: List<Song>) {
@@ -92,7 +103,10 @@ internal class LocalLibraryRepository(
         val keysBeforeScan = state.downloadedSongKeys
         val library = shared.scanDownloads()
         val finishedWhileScanning = state.downloadedSongKeys - keysBeforeScan
-        state.addDownloadedKeys(library.sourceKeys + finishedWhileScanning)
+        val activeKeys = library.sourceKeys + finishedWhileScanning
+        // 清理磁盘上已丢失的陈旧下载标记，避免永久显示为已下载。
+        (keysBeforeScan - activeKeys).forEach { state.removeDownloadedKey(it) }
+        state.addDownloadedKeys(activeKeys)
         // Downloaded songs keep their remote platform (so online lyrics/cover keep working);
         // only actual device-local songs belong in the local id index used for lyric guards.
         return library.songs

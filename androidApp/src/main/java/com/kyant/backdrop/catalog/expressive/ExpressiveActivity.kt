@@ -277,7 +277,7 @@ class ExpressiveActivity :
                 Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
             }
 
-        MusicRuntime.ensure(applicationContext)
+        val runtime = MusicRuntime.ensure(applicationContext)
         Thread { runCatching { MusicRuntime.playerOrNull()?.warmCache() } }.start()
         startService(Intent(this, PlaybackService::class.java))
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -289,11 +289,12 @@ class ExpressiveActivity :
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val adapter =
             LegacyMusicAdapter(
-                bridge = MusicServices.bridge,
+                bridge = runtime,
                 context = applicationContext,
                 scope = uiScope,
                 folderPicker = ::pickFolderTree,
                 externalTagEditHost = this,
+                downloadTasksFlow = runtime.downloadTaskTracker.tasks,
             ).also { musicAdapter = it }
         systemMotionReduced = readSystemReduceMotion()
         setContent {

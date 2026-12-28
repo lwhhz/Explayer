@@ -178,7 +178,7 @@ class AppControllerTest {
     }
 
     @Test
-    fun requestDownloadRejectsLocalAndAlreadyDownloadedSongs() {
+    fun requestDownloadRejectsLocalButAllowsDownloadedQualityChange() {
         val local = seed.tracks.first().copy(isLocal = true)
         controller.requestDownload(listOf(local))
         assertNull(controller.state.value.downloadDialog)
@@ -186,8 +186,9 @@ class AppControllerTest {
 
         val downloaded = seed.tracks[1].copy(downloaded = true)
         controller.requestDownload(listOf(downloaded))
-        assertNull(controller.state.value.downloadDialog)
-        assertEquals("所选歌曲已下载，可在音乐库的下载页管理", controller.state.value.message)
+        val dialog = controller.state.value.downloadDialog
+        assertNotNull(dialog)
+        assertEquals(listOf(downloaded.key), dialog!!.tracks.map { it.key })
         assertTrue(seed.downloadRequests.isEmpty())
     }
 

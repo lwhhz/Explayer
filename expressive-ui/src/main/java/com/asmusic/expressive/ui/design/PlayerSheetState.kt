@@ -32,11 +32,24 @@ class PlayerSheetState(
     var overlayActive by mutableStateOf(false)
         private set
 
+    /**
+     * Set when the player starts leaving: a downward drag, the collapse arrow, system back or a
+     * programmatic close. It is cleared only after the player settles fully open or fully closed,
+     * so overlays can appear immediately and remain visible through the collapse animation.
+     */
+    var exitIntent by mutableStateOf(false)
+        private set
+
     private var job: Job? = null
 
     fun beginDrag() {
         job?.cancel()
         overlayActive = true
+        exitIntent = false
+    }
+
+    fun markExitIntent() {
+        if (overlayActive || progress > 0f) exitIntent = true
     }
 
     fun dragTo(value: Float) {
@@ -50,9 +63,14 @@ class PlayerSheetState(
         job?.cancel()
         val clamped = target.coerceIn(0f, 1f)
         if (clamped > 0f) overlayActive = true
+
+        fun finish() {
+            if (clamped == 0f) overlayActive = false
+            if (clamped == 0f || clamped == 1f) exitIntent = false
+        }
         if (reduceMotion || abs(progress - clamped) < 0.001f) {
             progress = clamped
-            if (clamped == 0f) overlayActive = false
+            finish()
             return
         }
         job =
@@ -61,7 +79,8 @@ class PlayerSheetState(
                     targetValue = clamped,
                     animationSpec = spring(dampingRatio = 0.88f, stiffness = 420f),
                 ) { progress = value }
-                if (clamped == 0f) overlayActive = false
+                progress = clamped
+                finish()
             }
     }
 
@@ -70,5 +89,6 @@ class PlayerSheetState(
         val clamped = value.coerceIn(0f, 1f)
         progress = clamped
         overlayActive = clamped > 0f
+        if (clamped == 0f || clamped == 1f) exitIntent = false
     }
 }

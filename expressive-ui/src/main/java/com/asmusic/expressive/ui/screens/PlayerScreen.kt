@@ -289,6 +289,12 @@ private fun PlayerScreenContent(
         }
 
     val overlayBlocksPlayerBack = lyricsOpen || state.queueExpanded || commentsOpen || shapePickerOpen
+    // Report the exit intention before the navigation state flips so top-level overlays can react
+    // at the exact moment the collapse arrow or system back is triggered.
+    val requestPlayerCollapse: () -> Unit = {
+        sheet?.markExitIntent()
+        controller.closePlayer()
+    }
     val platformId = track.platformId.ifBlank { "wy" }
     // 优先平台字符串 ID；旧数据缺字段时回退数字 ID；仍无有效 ID 时控件保持不可点击。
     val artistSourceId =
@@ -355,6 +361,7 @@ private fun PlayerScreenContent(
             try {
                 events.collect { event ->
                     sheet.beginDrag()
+                    if (event.progress > 0.001f) sheet.markExitIntent()
                     sheet.dragTo((1f - event.progress).coerceIn(0f, 1f))
                 }
                 val wasExpanded = state.playerExpanded
@@ -448,8 +455,10 @@ private fun PlayerScreenContent(
                     onDragStart = { sheet.beginDrag() },
                     onVerticalDrag = { change, dragAmount ->
                         val travel = sheetTravelPx.coerceAtLeast(1f)
-                        val next = (sheet.progress - dragAmount / travel).coerceIn(0f, 1f)
-                        if (next != sheet.progress) {
+                        val current = sheet.progress
+                        val next = (current - dragAmount / travel).coerceIn(0f, 1f)
+                        if (next < current && dragAmount > 0f) sheet.markExitIntent()
+                        if (next != current) {
                             change.consume()
                             sheet.dragTo(next)
                         }
@@ -564,7 +573,7 @@ private fun PlayerScreenContent(
                                 addToPlaylistShape = addToPlaylistButtonShape,
                                 onOpenShapePicker = { shapePickerOpen = true },
                                 onAddToPlaylist = { controller.openAddToPlaylist(track) },
-                                onCollapse = controller::closePlayer,
+                                onCollapse = requestPlayerCollapse,
                                 dragHandleModifier = if (sheet == null) dismissDragModifier else Modifier,
                                 modifier = Modifier.padding(horizontal = 12.dp),
                             )
@@ -616,7 +625,7 @@ private fun PlayerScreenContent(
                             addToPlaylistShape = addToPlaylistButtonShape,
                             onOpenShapePicker = { shapePickerOpen = true },
                             onAddToPlaylist = { controller.openAddToPlaylist(track) },
-                            onCollapse = controller::closePlayer,
+                            onCollapse = requestPlayerCollapse,
                             dragHandleModifier = if (sheet == null) dismissDragModifier else Modifier,
                             modifier = Modifier.padding(horizontal = 12.dp),
                         )

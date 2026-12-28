@@ -12,6 +12,12 @@ import com.kyant.backdrop.catalog.appstore.music.platformKey
 internal object DownloadPolicy {
     fun batch(songs: List<Song>): List<Song> = songs.filter { it.platform != MusicPlatform.Local }.distinctBy { it.platformKey }
 
+    /** 队列去重键：同一首歌的不同音质档位可以分别下载，并在完成后原子替换。 */
+    fun queueKey(
+        song: Song,
+        qualityLevel: String?,
+    ): String = song.platformKey + "@" + qualityLevel?.trim().orEmpty()
+
     fun summary(
         saved: Int,
         skipped: Int,

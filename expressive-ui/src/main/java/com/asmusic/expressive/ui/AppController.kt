@@ -261,6 +261,18 @@ class AppController(
                 showMessage("检测到本地歌曲文件变化，已刷新")
             }
         }
+        scope.launch {
+            var hadActiveDownload = false
+            ports.downloadTasks.tasks.collect { tasks ->
+                if (tasks.isNotEmpty()) {
+                    hadActiveDownload = true
+                } else if (hadActiveDownload) {
+                    hadActiveDownload = false
+                    // 这批进行中任务全部收口后刷新音乐库，让已下载列表立即出现新完成的歌曲。
+                    refresh()
+                }
+            }
+        }
     }
 
     private val current: AppUiState get() = _state.value
@@ -528,14 +540,14 @@ class AppController(
 
     /**
      * Opens the download-quality sheet for the downloadable subset of [tracks]. Songs already on
-     * this device or already downloaded are left out with a clear message instead of a dead dialog.
+     * this device are left out; already-downloaded remote songs stay eligible so choosing another
+     * quality re-downloads and atomically replaces the old file (same quality is skipped later).
      */
     fun requestDownload(tracks: List<TrackUi>) {
         if (tracks.isEmpty()) return
-        val downloadedKeys = current.player.downloadedKeys
-        val candidates = tracks.filterNot { it.isLocal || it.downloaded || it.key in downloadedKeys }
+        val candidates = tracks.filterNot { it.isLocal }
         if (candidates.isEmpty()) {
-            showMessage(if (tracks.all { it.isLocal }) "所选歌曲已在本机" else "所选歌曲已下载，可在音乐库的下载页管理")
+            showMessage("所选歌曲已在本机")
             return
         }
         downloadDialogJob?.cancel()

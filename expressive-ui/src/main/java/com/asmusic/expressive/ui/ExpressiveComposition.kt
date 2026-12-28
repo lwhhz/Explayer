@@ -267,13 +267,7 @@ private fun ExpressiveRegistries.registerDefaultPlayerActions(controller: AppCon
                     icon = if (context.downloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
                     label = "下载",
                     priority = 20,
-                    onClick = {
-                        if (context.downloaded) {
-                            controller.showMessage("已下载，可在音乐库的下载页管理")
-                        } else {
-                            controller.requestDownload(listOf(track))
-                        }
-                    },
+                    onClick = { controller.requestDownload(listOf(track)) },
                     contentDescription = "下载歌曲",
                 ),
             )

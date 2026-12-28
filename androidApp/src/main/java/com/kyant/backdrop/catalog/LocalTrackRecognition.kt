@@ -64,14 +64,20 @@ internal fun resolveLocalTrack(
             ?: return null
     if (!row.isMusic && !isFallbackCandidate(row, normalizedPath, durationMs)) return null
 
-    val parsed = TrackFileNameParser.parse(row.displayName)
-    val fileStem = row.displayName.substringBeforeLast('.', row.displayName).trim()
-    val rawTitle = row.title?.trim()?.takeIf { it.isNotEmpty() }
+    val cleanDisplayName = if (row.downloaded) DownloadNamePolicy.cleanFileName(row.displayName) else row.displayName
+    val parsed = TrackFileNameParser.parse(cleanDisplayName)
+    val fileStem = cleanDisplayName.substringBeforeLast('.', cleanDisplayName).trim()
+    val rawTitle =
+        if (row.downloaded) {
+            DownloadNamePolicy.cleanTitle(row.title)
+        } else {
+            row.title?.trim()?.takeIf { it.isNotEmpty() }
+        }
     val rawArtist = row.artist?.trim()?.takeIf { it.isNotEmpty() }
     val titleFromFileName =
         rawTitle == null ||
             rawTitle.equals(fileStem, ignoreCase = true) ||
-            rawTitle.equals(row.displayName.trim(), ignoreCase = true)
+            rawTitle.equals(cleanDisplayName, ignoreCase = true)
     val embeddedTitle = tags?.title?.trim()?.takeIf { it.isNotEmpty() }
     val name =
         (embeddedTitle ?: if (titleFromFileName) parsed.title else rawTitle)

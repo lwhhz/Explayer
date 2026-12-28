@@ -5,6 +5,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import com.asmusic.expressive.ui.AppController
 import com.asmusic.expressive.ui.AppUiState
+import com.asmusic.expressive.ui.port.DownloadTaskUi
 import com.asmusic.expressive.ui.port.LocalFolderPageUi
 import com.asmusic.expressive.ui.port.PlaylistUi
 import com.asmusic.expressive.ui.port.TrackUi
@@ -28,6 +29,8 @@ data class LibrarySectionData(
     /** 本地分区入口页：已按有歌目录路径整理，不再直接展示扁平歌曲列表。 */
     val localRoot: LocalFolderPageUi = LocalFolderPageUi(),
     val downloaded: List<TrackUi> = emptyList(),
+    /** 正在下载、排队或收尾中的任务；由下载任务端口单独流出，不混入已下载歌曲列表。 */
+    val downloadTasks: List<DownloadTaskUi> = emptyList(),
     val hasPermission: Boolean = false,
 )
 

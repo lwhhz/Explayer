@@ -1,5 +1,6 @@
 package com.kyant.backdrop.catalog
 
+import com.asmusic.expressive.ui.port.DownloadTaskStatusUi
 import com.kyant.backdrop.catalog.appstore.music.Song
 import com.kyant.backdrop.catalog.appstore.music.platformKey
 import kotlinx.coroutines.CancellationException
@@ -23,12 +24,13 @@ internal class SongDownloader(
     private val requestLegacyStoragePermission: (onResult: (Boolean?) -> Unit) -> Unit,
     private val tryEnqueue: (String) -> Boolean,
     private val dequeue: (String) -> Unit,
-    private val isAlreadyStored: suspend (Song) -> Boolean,
+    private val isAlreadyStored: suspend (Song, String?) -> Boolean,
     private val resolveUrl: suspend (Song, String?) -> String?,
-    private val download: suspend (Song, String) -> Unit,
+    private val download: suspend (Song, String, String?, DownloadProgressCallbacks) -> Unit,
     private val markDownloaded: (Song) -> Unit,
-    /** 下载完成后的旁路任务（如在线歌词预取），失败不影响下载结果。 */
-    private val onDownloaded: (Song) -> Unit = {},
+    /** 下载完成后的歌词持久化步骤，受控等待；失败只影响歌词，不影响下载结果。 */
+    private val prefetchLyrics: suspend (Song) -> Unit = {},
+    private val tracker: DownloadTaskTracker = DownloadTaskTracker(),
     private val notify: (String) -> Unit,
     private val runAsync: (suspend () -> Unit) -> Unit,
     private val reportFailure: (Throwable) -> Unit,
@@ -54,13 +56,24 @@ internal class SongDownloader(
             }
             return
         }
-        val added = batch.filter { tryEnqueue(it.platformKey) }
+        val added = batch.filter { tryEnqueue(DownloadPolicy.queueKey(it, qualityLevel)) }
         if (added.isEmpty()) {
             notify("所选歌曲已在下载队列中")
             return
         }
+        added.forEach { song -> tracker.enqueue(DownloadPolicy.queueKey(song, qualityLevel), song) }
         notify("已排队下载 " + added.size + " 首")
         runAsync { runBatch(added, qualityLevel) }
+    }
+
+    private suspend fun preloadLyricsSafely(song: Song) {
+        try {
+            prefetchLyrics(song)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Throwable) {
+            // 歌词预取失败不影响已完成的下载，播放时仍会按需重试。
+        }
     }
 
     private suspend fun runBatch(
@@ -69,33 +82,59 @@ internal class SongDownloader(
     ) {
         var saved = 0
         var skipped = 0
+        var failed = 0
         try {
             mutex.lock()
             try {
                 for (song in added) {
+                    val taskId = DownloadPolicy.queueKey(song, qualityLevel)
                     try {
-                        if (isAlreadyStored(song)) {
+                        if (isAlreadyStored(song, qualityLevel)) {
+                            tracker.complete(taskId)
                             skipped++
+                            markDownloaded(song)
                         } else {
-                            val url = resolveUrl(song, qualityLevel) ?: continue
-                            download(song, url)
+                            tracker.stage(taskId, DownloadTaskStatusUi.Resolving)
+                            val url = resolveUrl(song, qualityLevel)
+                            if (url == null) {
+                                tracker.complete(taskId)
+                                failed++
+                                continue
+                            }
+                            // 连接建立与封面预取期间仍属于解析阶段；首个字节进度回调会切入“下载中”。
+                            val callbacks =
+                                DownloadProgressCallbacks(
+                                    onProgress = { downloaded, total ->
+                                        tracker.progress(taskId, downloaded, total)
+                                    },
+                                    onFinalizing = { tracker.stage(taskId, DownloadTaskStatusUi.Finalizing) },
+                                )
+                            download(song, url, qualityLevel, callbacks)
+                            markDownloaded(song)
                             saved++
+                            tracker.stage(taskId, DownloadTaskStatusUi.SavingLyrics)
+                            preloadLyricsSafely(song)
+                            tracker.complete(taskId)
                         }
-                        markDownloaded(song)
-                        runCatching { onDownloaded(song) }
                     } catch (cancelled: CancellationException) {
+                        tracker.complete(taskId)
                         throw cancelled
                     } catch (error: Exception) {
+                        tracker.complete(taskId)
+                        failed++
                         reportFailure(error)
                     }
                 }
             } finally {
                 mutex.unlock()
             }
-            val failed = added.size - saved - skipped
             notify(DownloadPolicy.summary(saved, skipped, failed))
         } finally {
-            added.forEach { dequeue(it.platformKey) }
+            added.forEach { song ->
+                val key = DownloadPolicy.queueKey(song, qualityLevel)
+                tracker.complete(key)
+                dequeue(key)
+            }
         }
     }
 }
