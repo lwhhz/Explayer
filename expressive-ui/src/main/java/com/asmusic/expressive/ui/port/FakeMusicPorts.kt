@@ -965,7 +965,7 @@ fun fakePorts(seed: FakeMusicState = FakeMusicState()): MusicPorts {
                 key: String,
             ): QrPollUi = QrPollUi(QrStateUi.Failed, "预览模式不提供真实登录")
 
-            override fun logout(platformId: String) = Unit
+            override suspend fun logout(platformId: String) = Unit
 
             override suspend fun stats(): StatsUi =
                 StatsUi(

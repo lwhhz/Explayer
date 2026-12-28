@@ -2218,9 +2218,17 @@ class LegacyMusicAdapter(
                 )
             }
 
-            override fun logout(platformId: String) {
+            override suspend fun logout(platformId: String) {
                 val platform = MusicPlatform.fromId(platformId) ?: return
-                runCatching { bridge.loginChannel(platform)?.logout() }
+                when (platform) {
+                    // 网易云必须走 bridge.logout()：清 cookie、缓存与单账号投影；
+                    // NeteaseQrChannel.logout() 本身是空实现，只调用通道不会真正退出登录。
+                    MusicPlatform.Netease -> bridge.logout()
+
+                    MusicPlatform.Local -> Unit
+
+                    else -> runCatching { bridge.loginChannel(platform)?.logout() }
+                }
             }
 
             override suspend fun stats(): StatsUi {

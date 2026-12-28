@@ -855,7 +855,7 @@ interface AccountsPort {
         key: String,
     ): QrPollUi
 
-    fun logout(platformId: String)
+    suspend fun logout(platformId: String)
 
     suspend fun stats(): StatsUi
 

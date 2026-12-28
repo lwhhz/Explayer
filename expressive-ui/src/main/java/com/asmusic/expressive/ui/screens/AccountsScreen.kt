@@ -31,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +60,7 @@ import com.asmusic.expressive.ui.port.QrStateUi
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 @Composable
 fun AccountsScreen(
@@ -66,6 +68,7 @@ fun AccountsScreen(
     state: AppUiState,
 ) {
     var qrAccount by remember { mutableStateOf<AccountUi?>(null) }
+    val scope = rememberCoroutineScope()
     val accounts = state.player.accounts
 
     qrAccount?.let { account ->
@@ -125,9 +128,16 @@ fun AccountsScreen(
                     account = account,
                     onLogin = { qrAccount = account },
                     onLogout = {
-                        controller.ports.accounts.logout(account.platformId)
-                        controller.showMessage("已退出 ${account.label}")
-                        controller.refresh()
+                        scope.launch {
+                            val result = runCatching { controller.ports.accounts.logout(account.platformId) }
+                            result
+                                .onSuccess {
+                                    controller.showMessage("已退出 ${account.label}")
+                                    controller.refresh()
+                                }.onFailure { error ->
+                                    controller.showMessage(error.message ?: "退出失败，请重试")
+                                }
+                        }
                     },
                 )
             }

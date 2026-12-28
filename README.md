@@ -4,7 +4,7 @@
 
 # Explayer
 
-基于 **Material 3 Expressive** 的 Android 音乐播放器。项目由 ASMusic Expressive 更名而来，当前正式版本 `1.4.16`（versionCode 116，应用 ID `com.explayer.app`，minSdk 24，仅 arm64-v8a）；包含本地音乐目录浏览、内嵌标签读取与 Lyrico 外部标签编辑、多源逐字歌词、播放页音频规格标签与 Signal Path、评论列表、底栏落体过渡与沉浸式动态流光歌词；手机与平板使用相互独立的前端壳层与布局，平板适配宽屏 NavigationRail、侧栏播放 / 歌词与悬浮大圆角播放器；已移除歌曲分享功能、普通歌词逐字高亮与沉浸歌词静态封面背景。
+基于 **Material 3 Expressive** 的 Android 音乐播放器。项目由 ASMusic Expressive 更名而来，当前正式版本 `1.4.17`（versionCode 117，应用 ID `com.explayer.app`，minSdk 24，仅 arm64-v8a）；包含本地音乐目录浏览、内嵌标签读取与 Lyrico 外部标签编辑、多源逐字歌词、播放页音频规格标签与 Signal Path、评论列表、底栏落体过渡与沉浸式动态流光歌词；手机与平板使用相互独立的前端壳层与布局，平板适配宽屏 NavigationRail、侧栏播放 / 歌词与悬浮大圆角播放器；已移除歌曲分享功能、普通歌词逐字高亮与沉浸歌词静态封面背景。
 
 > 下载正式版：[Releases · lwhhz/Explayer](https://github.com/lwhhz/Explayer/releases/latest)
 
