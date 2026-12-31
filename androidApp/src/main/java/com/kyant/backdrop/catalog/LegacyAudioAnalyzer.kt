@@ -4,12 +4,16 @@ import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.UnstableApi
+import com.asmusic.expressive.ui.audio.AudioTimeline
 import com.asmusic.expressive.ui.audio.SpectralFeatureExtractor
 import com.asmusic.expressive.ui.audio.SpectralFeatures
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/** Latest analysed spectral frame of decoded playback audio (see [SpectralFeatures] for field semantics). */
+/**
+ * Latest analysed spectral frame of decoded playback audio (see [SpectralFeatures] for field semantics).
+ * [timestampNanos] is [System.nanoTime] when the frame was published or looked up.
+ */
 data class LegacyAudioFrame(
     val level: Float = 0f,
     val bass: Float = 0f,
@@ -38,7 +42,9 @@ data class LegacyPcmFormat(
  *
  * Feature extraction (STFT band energies, spectral flux and peak-picked onsets) lives in the pure
  * Kotlin [SpectralFeatureExtractor] so it can be unit-tested without Android; this class only
- * converts decoded PCM to mono samples and publishes the extractor's latest frame.
+ * converts decoded PCM to mono samples and publishes the extractor's latest frame. Each frame is
+ * also appended to an [AudioTimeline] ring buffer, so the UI can look up the frame that matches the
+ * player's audible position instead of the newest (pre-buffered) one.
  */
 @OptIn(UnstableApi::class)
 class LegacyAudioAnalyzer : BasePassthroughTap() {
@@ -48,6 +54,8 @@ class LegacyAudioAnalyzer : BasePassthroughTap() {
     private var bytesPerSample = 0
 
     private var extractor: SpectralFeatureExtractor? = null
+
+    private val timeline = AudioTimeline()
 
     @Volatile private var snapshot = LegacyAudioFrame()
 
@@ -59,6 +67,32 @@ class LegacyAudioAnalyzer : BasePassthroughTap() {
     fun frame(): LegacyAudioFrame = snapshot
 
     fun pcmFormat(): LegacyPcmFormat? = pcmFormat.takeIf { it.sampleRateHz > 0 && it.channelCount > 0 && it.bitDepth > 0 }
+
+    /** 当前 epoch；每次 PCM flush / 重置 / 重新配置自增（seek、切歌、换格式都会开启新 epoch）。 */
+    val epoch: Int
+        get() = timeline.epoch
+
+    /** 环形缓冲里最旧一帧的 streamMs；缓冲为空为 null。 */
+    val earliestStreamMs: Float?
+        get() = timeline.earliestStreamMs
+
+    /** 环形缓冲里最新一帧（预缓冲最前端）的 streamMs；缓冲为空为 null。 */
+    val latestStreamMs: Float?
+        get() = timeline.latestStreamMs
+
+    /** 当前 epoch 已锚定的基准播放位置（毫秒）；本 epoch 还没按播放位置取过帧时为 null。 */
+    val anchorBaseMs: Long?
+        get() = timeline.anchorBaseMs
+
+    /** 取 streamMs 离 [streamMs] 最近的历史帧；缓冲为空返回 null，越界时取最旧 / 最新帧。 */
+    fun frameAt(streamMs: Float): LegacyAudioFrame? = timeline.frameAt(streamMs)?.toLegacyFrame()
+
+    /**
+     * 取播放器当前播放位置（毫秒）对应的历史帧，抵消「分析点在 AudioTrack 之前」造成的 0.25–0.75 s
+     * 视觉超前：首次看到新 epoch 时把 [positionMs] 记为基准，之后按 `positionMs − 基准` 取帧。
+     * 缓冲为空（刚 flush）返回 null，由调用方回退到 [frame]；本 epoch 的锚定基准见 [anchorBaseMs]。
+     */
+    fun frameAtPlaybackPosition(positionMs: Long): LegacyAudioFrame? = timeline.frameForPosition(positionMs)?.toLegacyFrame()
 
     override fun onConfigure(format: AudioProcessor.AudioFormat): Boolean {
         sampleRate = format.sampleRate
@@ -75,6 +109,8 @@ class LegacyAudioAnalyzer : BasePassthroughTap() {
         if (sampleRate <= 0 || channels <= 0 || bytesPerSample == 0) {
             extractor = null
             pcmFormat = LegacyPcmFormat()
+            timeline.onFlush()
+            snapshot = LegacyAudioFrame()
             onFormatChanged?.invoke()
             return false
         }
@@ -97,12 +133,15 @@ class LegacyAudioAnalyzer : BasePassthroughTap() {
             SpectralFeatureExtractor(sampleRate) { features ->
                 publish(features)
             }
+        // 新格式的 PCM 时间轴从 0 重新计时：开启新 epoch 并清空上一段流的帧。
+        timeline.onFlush()
         snapshot = LegacyAudioFrame()
         return true
     }
 
     override fun onFlush() {
         extractor?.reset()
+        timeline.onFlush()
         snapshot = LegacyAudioFrame()
     }
 
@@ -113,6 +152,7 @@ class LegacyAudioAnalyzer : BasePassthroughTap() {
         bytesPerSample = 0
         extractor = null
         pcmFormat = LegacyPcmFormat()
+        timeline.onFlush()
         snapshot = LegacyAudioFrame()
         onFormatChanged?.invoke()
     }
@@ -133,20 +173,23 @@ class LegacyAudioAnalyzer : BasePassthroughTap() {
     }
 
     private fun publish(features: SpectralFeatures) {
-        snapshot =
-            LegacyAudioFrame(
-                level = features.level,
-                bass = features.bass,
-                mid = features.mid,
-                treble = features.treble,
-                flux = features.flux,
-                onset = features.onset,
-                onsetBand = features.onsetBand,
-                onsetSeq = features.onsetSeq,
-                streamMs = features.streamMs,
-                timestampNanos = System.nanoTime(),
-            )
+        timeline.onFrame(features)
+        snapshot = features.toLegacyFrame()
     }
+
+    private fun SpectralFeatures.toLegacyFrame(): LegacyAudioFrame =
+        LegacyAudioFrame(
+            level = level,
+            bass = bass,
+            mid = mid,
+            treble = treble,
+            flux = flux,
+            onset = onset,
+            onsetBand = onsetBand,
+            onsetSeq = onsetSeq,
+            streamMs = streamMs,
+            timestampNanos = System.nanoTime(),
+        )
 
     private fun readSample(
         buffer: ByteBuffer,

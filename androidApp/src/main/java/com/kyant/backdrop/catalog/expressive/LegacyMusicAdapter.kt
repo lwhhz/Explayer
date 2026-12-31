@@ -85,6 +85,8 @@ import com.asmusic.expressive.ui.port.TrackUi
 import com.asmusic.expressive.ui.port.UiPreferences
 import com.asmusic.expressive.ui.port.defaultDownloadQualities
 import com.kyant.backdrop.catalog.CoverPalette
+import com.kyant.backdrop.catalog.LegacyAudioAnalyzer
+import com.kyant.backdrop.catalog.LegacyAudioFrame
 import com.kyant.backdrop.catalog.LegacyPcmFormat
 import com.kyant.backdrop.catalog.LocalEmbeddedArtwork
 import com.kyant.backdrop.catalog.LocalPlaybackPolicy
@@ -678,12 +680,19 @@ class LegacyMusicAdapter(
             override val info: StateFlow<PlayerAudioInfoUi> = audioInfoFlow.asStateFlow()
         }
 
+    private var loggedOnsetSeq = 0
+
     private val audioPort =
         AudioReactivePort {
-            val frame = MusicRuntime.playerOrNull()?.audioAnalyzer?.frame()
-            if (frame == null) {
+            val runtimePlayer = MusicRuntime.playerOrNull()
+            if (runtimePlayer == null) {
                 AudioEnergyFrame()
             } else {
+                val analyzer = runtimePlayer.audioAnalyzer
+                val positionMs = runCatching { runtimePlayer.exoPlayer.currentPosition }.getOrDefault(0L)
+                // 分析点在 AudioTrack 之前，最新帧比声音早 0.25–0.75 s；按真实播放位置取对应的历史帧。
+                val frame = analyzer.frameAtPlaybackPosition(positionMs) ?: analyzer.frame()
+                logRhythmOnset(analyzer, frame, positionMs)
                 AudioEnergyFrame(
                     level = frame.level,
                     bass = frame.bass,
@@ -698,6 +707,25 @@ class LegacyMusicAdapter(
                 )
             }
         }
+
+    /** 每个起音在 logcat 打一行 `ASMusicRhythm` 时间轴日志：streamMs 与按播放位置换算的 target 的差值。 */
+    private fun logRhythmOnset(
+        analyzer: LegacyAudioAnalyzer,
+        frame: LegacyAudioFrame,
+        positionMs: Long,
+    ) {
+        if (frame.onsetSeq == loggedOnsetSeq) return
+        loggedOnsetSeq = frame.onsetSeq
+        if (frame.onset <= 0f) return
+        val baseMs = analyzer.anchorBaseMs
+        val targetMs = if (baseMs == null) 0f else (positionMs - baseMs).toFloat()
+        Log.d(
+            "ASMusicRhythm",
+            "onset seq=${frame.onsetSeq} band=${frame.onsetBand} strength=${frame.onset} " +
+                "epoch=${analyzer.epoch} streamMs=${frame.streamMs} latestMs=${analyzer.latestStreamMs} " +
+                "positionMs=$positionMs baseMs=$baseMs targetMs=$targetMs diffMs=${frame.streamMs - targetMs}",
+        )
+    }
 
     /**
      * 汇总当前曲的音频规格与歌曲标签：读取本地 TagLib 标签（仅本地 / 已下载文件，
