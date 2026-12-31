@@ -1,6 +1,7 @@
 package com.asmusic.expressive.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -9,11 +10,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -38,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.asmusic.expressive.ui.AppController
 import com.asmusic.expressive.ui.components.DetailTopBar
+import com.asmusic.expressive.ui.components.expressiveSegmentShape
 import com.asmusic.expressive.ui.design.AppSpacing
 import com.asmusic.expressive.ui.design.WideFormContentMaxWidth
 import com.asmusic.expressive.ui.design.expressiveBottomContentPadding
@@ -153,16 +156,22 @@ fun ScriptsScreen(controller: AppController) {
             if (scripts.isEmpty()) {
                 item(key = "installed-empty") { EmptyScriptsCard() }
             } else {
-                items(scripts, key = { it.id }) { script ->
-                    InstalledScriptCard(
-                        script = script,
-                        onToggle = {
-                            val next = !script.enabled
-                            port.setEnabled(script.id, next)
-                            controller.showMessage(if (next) "已启用 ${script.name}" else "已停用 ${script.name}")
-                        },
-                        onDelete = { pendingDelete = script },
-                    )
+                item(key = "installed-list") {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        scripts.forEachIndexed { index, script ->
+                            InstalledScriptRow(
+                                index = index,
+                                count = scripts.size,
+                                script = script,
+                                onToggle = {
+                                    val next = !script.enabled
+                                    port.setEnabled(script.id, next)
+                                    controller.showMessage(if (next) "已启用 ${script.name}" else "已停用 ${script.name}")
+                                },
+                                onDelete = { pendingDelete = script },
+                            )
+                        }
+                    }
                 }
             }
             item(key = "file-import") {
@@ -179,30 +188,43 @@ fun ScriptsScreen(controller: AppController) {
             item(key = "catalog-title") {
                 SectionLabel("内置音源", "pdone/lx-music-source @ ${port.catalogCommit}")
             }
-            items(port.catalogSources, key = { "catalog-${it.id}" }) { source ->
-                val installed = scripts.firstOrNull { it.catalogId == source.id || it.sourceUrl == source.url }
-                CatalogSourceCard(
-                    source = source,
-                    installed = installed,
-                    busy = busySourceId == source.id,
-                    enabled = busySourceId == null,
-                    onImport = { importCatalog(source) },
-                    onRemove = {
-                        if (installed != null) {
-                            port.remove(installed.id)
-                            controller.showMessage("已卸载 ${source.name}")
-                        }
-                    },
-                )
+            item(key = "catalog-list") {
+                val sources = port.catalogSources
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    sources.forEachIndexed { index, source ->
+                        val installed = scripts.firstOrNull { it.catalogId == source.id || it.sourceUrl == source.url }
+                        CatalogSourceRow(
+                            index = index,
+                            count = sources.size,
+                            source = source,
+                            installed = installed,
+                            busy = busySourceId == source.id,
+                            enabled = busySourceId == null,
+                            onImport = { importCatalog(source) },
+                            onRemove = {
+                                if (installed != null) {
+                                    port.remove(installed.id)
+                                    controller.showMessage("已卸载 ${source.name}")
+                                }
+                            },
+                        )
+                    }
+                }
             }
             item(key = "protocol-note") {
-                Text(
-                    "支持 LX Music 自定义音源（lx.on / lx.send / lx.request）以及 sourceInfo() + resolve(songJson) 简单协议。" +
-                        "内置音源固定到指定提交并校验 SHA-256；导入后默认不启用，请仅导入可信来源。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = AppSpacing.xs, vertical = 4.dp),
-                )
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(26.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                ) {
+                    Text(
+                        "支持 LX Music 自定义音源（lx.on / lx.send / lx.request）以及 sourceInfo() + resolve(songJson) 简单协议。" +
+                            "内置音源固定到指定提交并校验 SHA-256；导入后默认启用，可随时停用，请仅导入可信来源。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    )
+                }
             }
         }
     }
@@ -212,15 +234,15 @@ fun ScriptsScreen(controller: AppController) {
 private fun ScriptNoticeCard() {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(26.dp),
         color = MaterialTheme.colorScheme.primaryContainer,
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
     ) {
-        Column(Modifier.padding(18.dp)) {
-            Text("本地运行的音源脚本", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            Text("本地运行的音源脚本", style = MaterialTheme.typography.titleMediumEmphasized, color = MaterialTheme.colorScheme.onPrimaryContainer)
             Spacer(Modifier.height(4.dp))
             Text(
-                "脚本在设备本地的 QuickJS 隔离沙箱中执行，用于解析其他平台的播放地址。用户导入默认停用，启用后才会参与解析。",
+                "脚本在设备本地的 QuickJS 隔离沙箱中执行，用于解析其他平台的播放地址。导入后默认启用，可随时停用；启用后才会参与解析。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f),
             )
@@ -239,7 +261,17 @@ private fun SectionLabel(
     ) {
         Text(title, style = MaterialTheme.typography.titleMediumEmphasized, color = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.weight(1f))
-        Text(trailing, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            Text(
+                trailing,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
     }
 }
 
@@ -247,8 +279,8 @@ private fun SectionLabel(
 private fun EmptyScriptsCard() {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(26.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Text(
             "还没有音源脚本。可以从文件、HTTPS 链接或下方内置音源导入。",
@@ -260,25 +292,45 @@ private fun EmptyScriptsCard() {
 }
 
 @Composable
-private fun InstalledScriptCard(
+private fun InstalledScriptRow(
+    index: Int,
+    count: Int,
     script: ScriptUi,
     onToggle: () -> Unit,
     onDelete: () -> Unit,
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = expressiveSegmentShape(index, count),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
-        Column(Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 12.dp, top = 12.dp, bottom = 6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                ) {
+                    Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Rounded.Extension,
+                            contentDescription = null,
+                            tint = if (script.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
                 Column(Modifier.weight(1f)) {
                     Text(
                         script.name,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleMediumEmphasized,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = "${script.version.ifBlank { "未知版本" }} · ${if (script.enabled) "已启用" else "已停用"}",
                         style = MaterialTheme.typography.bodySmall,
@@ -290,26 +342,28 @@ private fun InstalledScriptCard(
                             },
                     )
                 }
-                Spacer(Modifier.width(8.dp))
                 FilledTonalButton(
                     onClick = onToggle,
+                    shape = RoundedCornerShape(50),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                 ) { Text(if (script.enabled) "停用" else "启用") }
             }
             if (script.description.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(8.dp))
                 Text(
                     script.description,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 54.dp, end = 4.dp),
                 )
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(
                     onClick = onDelete,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    shape = RoundedCornerShape(50),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                 ) { Text("删除") }
             }
         }
@@ -320,19 +374,23 @@ private fun InstalledScriptCard(
 private fun FileImportCard(onPick: () -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(26.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Column(Modifier.padding(16.dp)) {
-            Text("从文件导入", style = MaterialTheme.typography.titleMedium)
+            Text("从文件导入", style = MaterialTheme.typography.titleMediumEmphasized)
             Spacer(Modifier.height(2.dp))
             Text(
-                "选择本地的 .js 音源脚本。导入后默认停用，可在上方列表中手动启用。",
+                "选择本地的 .js 音源脚本。导入后默认启用，可在上方列表中随时停用。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(10.dp))
-            FilledTonalButton(onClick = onPick, modifier = Modifier.fillMaxWidth()) {
+            FilledTonalButton(
+                onClick = onPick,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(50),
+            ) {
                 Icon(Icons.Rounded.FileOpen, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
                 Text("选择 .js 文件")
@@ -350,16 +408,17 @@ private fun UrlImportCard(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(26.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Column(Modifier.padding(16.dp)) {
-            Text("在线链接导入", style = MaterialTheme.typography.titleMedium)
+            Text("在线链接导入", style = MaterialTheme.typography.titleMediumEmphasized)
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(
                 value = url,
                 onValueChange = onUrlChange,
                 modifier = Modifier.fillMaxWidth().testTag("script-url-input"),
+                shape = RoundedCornerShape(18.dp),
                 label = { Text("HTTPS 脚本链接") },
                 placeholder = { Text("https://example.com/source.js") },
                 singleLine = true,
@@ -369,6 +428,7 @@ private fun UrlImportCard(
             Button(
                 onClick = onImport,
                 modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(50),
                 enabled = !importing,
             ) { Text(if (importing) "导入中…" else "导入链接") }
             Spacer(Modifier.height(8.dp))
@@ -382,7 +442,9 @@ private fun UrlImportCard(
 }
 
 @Composable
-private fun CatalogSourceCard(
+private fun CatalogSourceRow(
+    index: Int,
+    count: Int,
     source: ScriptSourceUi,
     installed: ScriptUi?,
     busy: Boolean,
@@ -390,36 +452,51 @@ private fun CatalogSourceCard(
     onImport: () -> Unit,
     onRemove: () -> Unit,
 ) {
+    val actionLabel =
+        when {
+            busy -> {
+                "导入中…"
+            }
+
+            installed != null -> {
+                "更新"
+            }
+
+            else -> {
+                "导入"
+            }
+        }
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = expressiveSegmentShape(index, count),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
-        val actionLabel =
-            when {
-                busy -> {
-                    "导入中…"
-                }
-
-                installed != null -> {
-                    "更新"
-                }
-
-                else -> {
-                    "导入"
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+            ) {
+                Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Rounded.Extension,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp),
+                    )
                 }
             }
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
             Column(Modifier.weight(1f)) {
                 Text(
                     source.name,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMediumEmphasized,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                Spacer(Modifier.height(2.dp))
                 Text(
                     text = catalogStatusText(installed),
                     style = MaterialTheme.typography.bodySmall,
@@ -428,17 +505,17 @@ private fun CatalogSourceCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Spacer(Modifier.width(8.dp))
             FilledTonalButton(
                 onClick = onImport,
                 enabled = enabled,
+                shape = RoundedCornerShape(50),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
             ) { Text(actionLabel) }
             if (installed != null) {
-                Spacer(Modifier.width(4.dp))
                 TextButton(
                     onClick = onRemove,
                     enabled = enabled,
+                    shape = RoundedCornerShape(50),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                 ) { Text("卸载") }
             }

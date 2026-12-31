@@ -41,6 +41,7 @@ import com.asmusic.expressive.ui.components.TrackRow
 import com.asmusic.expressive.ui.design.AppSpacing
 import com.asmusic.expressive.ui.design.ExpressiveShapes
 import com.asmusic.expressive.ui.design.WideListContentMaxWidth
+import com.asmusic.expressive.ui.design.rememberContainerShape
 import com.asmusic.expressive.ui.design.toExpressiveShape
 import com.asmusic.expressive.ui.design.wideCentered
 import com.asmusic.expressive.ui.port.PlaylistUi
@@ -296,7 +297,7 @@ private fun LikedCard(
         // Spans the full grid width so its edges align with the playlist card grid below;
         // phones are narrower than the old 640dp cap so their layout is unchanged.
         modifier = Modifier.padding(horizontal = AppSpacing.md).fillMaxWidth(),
-        shape = ExpressiveShapes.container("liked-card"),
+        shape = rememberContainerShape("liked-card", forceRounded = true),
         color = MaterialTheme.colorScheme.secondaryContainer,
         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
     ) {
@@ -305,7 +306,7 @@ private fun LikedCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Surface(
-                shape = MaterialShapes.Cookie9Sided.toShape(),
+                shape = MaterialShapes.Cookie9Sided.toExpressiveShape(plainCircle = true),
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(56.dp),
             ) {
@@ -340,7 +341,7 @@ private fun LikedCard(
 private fun LocalPermissionCard(onRequest: () -> Unit) {
     ShapedPanel(
         modifier = Modifier.padding(horizontal = AppSpacing.md).widthIn(max = 640.dp).fillMaxWidth(),
-        shape = ExpressiveShapes.container("local-permission"),
+        shape = rememberContainerShape("local-permission"),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {

@@ -23,7 +23,6 @@ enum class PlaylistCoverShapeOption(
     Cookie9("cookie9", "九边曲奇", MaterialShapes.Cookie9Sided),
     Cookie12("cookie12", "十二边曲奇", MaterialShapes.Cookie12Sided),
     PuffyDiamond("puffy_diamond", "蓬松菱形", MaterialShapes.PuffyDiamond),
-    Slanted("slanted", "斜切", MaterialShapes.Slanted),
     Sunny("sunny", "阳光", MaterialShapes.Sunny),
     ;
 

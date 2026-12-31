@@ -52,6 +52,7 @@ import com.asmusic.expressive.ui.design.AppSpacing
 import com.asmusic.expressive.ui.design.ExpressiveShapes
 import com.asmusic.expressive.ui.design.WideListContentMaxWidth
 import com.asmusic.expressive.ui.design.expressiveBottomContentPadding
+import com.asmusic.expressive.ui.design.rememberContainerShape
 import com.asmusic.expressive.ui.design.wideCentered
 import com.asmusic.expressive.ui.port.LocalFolderCrumbUi
 import com.asmusic.expressive.ui.port.LocalFolderEntryUi
@@ -189,7 +190,7 @@ internal fun LocalFolderRow(
     modifier: Modifier = Modifier,
 ) {
     ShapedPanel(
-        shape = ExpressiveShapes.container("local-folder-${folder.id}"),
+        shape = rememberContainerShape("local-folder-${folder.id}"),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,
         modifier =

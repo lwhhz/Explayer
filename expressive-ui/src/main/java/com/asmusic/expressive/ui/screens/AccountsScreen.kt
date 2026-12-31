@@ -4,7 +4,6 @@ package com.asmusic.expressive.ui.screens
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,12 +15,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,8 +42,8 @@ import com.asmusic.expressive.ui.components.CoverArt
 import com.asmusic.expressive.ui.components.DetailTopBar
 import com.asmusic.expressive.ui.components.ErrorBlock
 import com.asmusic.expressive.ui.components.LoadingBlock
-import com.asmusic.expressive.ui.components.ShapedPanel
 import com.asmusic.expressive.ui.components.VipTag
+import com.asmusic.expressive.ui.components.expressiveSegmentShape
 import com.asmusic.expressive.ui.design.AppSpacing
 import com.asmusic.expressive.ui.design.ExpressiveShapes
 import com.asmusic.expressive.ui.design.WideFormContentMaxWidth
@@ -98,50 +95,63 @@ fun AccountsScreen(
                     top = AppSpacing.xs,
                     bottom = expressiveBottomContentPadding(AppSpacing.xs),
                 ),
-            verticalArrangement = Arrangement.spacedBy(AppSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.sm),
         ) {
             item(key = "intro") {
-                Text(
-                    "登录后同步歌单、收藏与收听记录。Explayer 使用独立的数据空间，不会读取其他客户端的登录状态。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = AppSpacing.xs),
-                )
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(26.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                ) {
+                    Text(
+                        "登录后同步歌单、收藏与收听记录。Explayer 使用独立的数据空间，不会读取其他客户端的登录状态。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    )
+                }
             }
             if (accounts.isEmpty()) {
                 item(key = "empty") {
-                    ShapedPanel(
-                        shape = ExpressiveShapes.container("accounts-empty"),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    Surface(
                         modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(26.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
                     ) {
                         Text(
                             "当前没有可登录的音乐平台。",
-                            modifier = Modifier.padding(20.dp),
+                            modifier = Modifier.padding(18.dp),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
-            }
-            items(accounts, key = { it.platformId }) { account ->
-                AccountCard(
-                    account = account,
-                    onLogin = { qrAccount = account },
-                    onLogout = {
-                        scope.launch {
-                            val result = runCatching { controller.ports.accounts.logout(account.platformId) }
-                            result
-                                .onSuccess {
-                                    controller.showMessage("已退出 ${account.label}")
-                                    controller.refresh()
-                                }.onFailure { error ->
-                                    controller.showMessage(error.message ?: "退出失败，请重试")
-                                }
+            } else {
+                item(key = "accounts") {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        accounts.forEachIndexed { index, account ->
+                            AccountRow(
+                                index = index,
+                                count = accounts.size,
+                                account = account,
+                                onLogin = { qrAccount = account },
+                                onLogout = {
+                                    scope.launch {
+                                        val result = runCatching { controller.ports.accounts.logout(account.platformId) }
+                                        result
+                                            .onSuccess {
+                                                controller.showMessage("已退出 ${account.label}")
+                                                controller.refresh()
+                                            }.onFailure { error ->
+                                                controller.showMessage(error.message ?: "退出失败，请重试")
+                                            }
+                                    }
+                                },
+                            )
                         }
-                    },
-                )
+                    }
+                }
             }
             item(key = "bottom-space") { Spacer(Modifier.height(96.dp)) }
         }
@@ -149,29 +159,31 @@ fun AccountsScreen(
 }
 
 @Composable
-private fun AccountCard(
+private fun AccountRow(
+    index: Int,
+    count: Int,
     account: AccountUi,
     onLogin: () -> Unit,
     onLogout: () -> Unit,
 ) {
-    ShapedPanel(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = ExpressiveShapes.container("account-${account.platformId}"),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = expressiveSegmentShape(index, count),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         Row(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             CoverArt(
                 url = account.avatarUrl,
                 contentDescription = "${account.label} 头像",
-                modifier = Modifier.size(52.dp),
+                modifier = Modifier.size(46.dp),
                 shape = ExpressiveShapes.avatar(account.platformId).toExpressiveShape(),
                 edgeDp = 256,
             )
-            Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(account.label, style = MaterialTheme.typography.titleMediumEmphasized)
                 Spacer(Modifier.height(2.dp))
@@ -192,11 +204,18 @@ private fun AccountCard(
                     }
                 }
             }
-            Spacer(Modifier.width(8.dp))
             if (account.loggedIn) {
-                OutlinedButton(onClick = onLogout) { Text("退出") }
+                FilledTonalButton(
+                    onClick = onLogout,
+                    shape = RoundedCornerShape(50),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                ) { Text("退出") }
             } else {
-                Button(onClick = onLogin) { Text("扫码登录") }
+                Button(
+                    onClick = onLogin,
+                    shape = RoundedCornerShape(50),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                ) { Text("扫码登录") }
             }
         }
     }
@@ -258,8 +277,8 @@ private fun QrLoginDialog(
     }
 
     Dialog(onDismissRequest = onDismiss) {
-        ShapedPanel(
-            shape = ExpressiveShapes.container("qr-dialog"),
+        Surface(
+            shape = RoundedCornerShape(28.dp),
             color = MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.onSurface,
             shadowElevation = 4.dp,
@@ -285,7 +304,7 @@ private fun QrLoginDialog(
 
                     start?.bitmap != null -> {
                         Surface(
-                            shape = RoundedCornerShape(18.dp),
+                            shape = RoundedCornerShape(20.dp),
                             color = androidx.compose.ui.graphics.Color.White,
                             modifier = Modifier.padding(4.dp),
                         ) {
@@ -328,8 +347,14 @@ private fun QrLoginDialog(
                 }
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FilledTonalButton(onClick = { attempt++ }) { Text("刷新二维码") }
-                    TextButton(onClick = onDismiss) { Text("关闭") }
+                    FilledTonalButton(
+                        onClick = { attempt++ },
+                        shape = RoundedCornerShape(50),
+                    ) { Text("刷新二维码") }
+                    TextButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(50),
+                    ) { Text("关闭") }
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(

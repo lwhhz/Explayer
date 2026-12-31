@@ -45,6 +45,7 @@ import com.asmusic.expressive.ui.design.ExpressiveShapes
 import com.asmusic.expressive.ui.design.LocalReduceMotion
 import com.asmusic.expressive.ui.design.WideFormContentMaxWidth
 import com.asmusic.expressive.ui.design.expressiveBottomContentPadding
+import com.asmusic.expressive.ui.design.rememberContainerShape
 import com.asmusic.expressive.ui.design.wideCentered
 import com.asmusic.expressive.ui.port.StatRowUi
 import com.asmusic.expressive.ui.port.StatsUi
@@ -119,7 +120,7 @@ private fun StatsContent(
             val goal = state.preferences.weekGoalMinutes
             val fraction = if (goal <= 0) 0f else (stats.weekMinutes.toFloat() / goal).coerceIn(0f, 1f)
             ShapedPanel(
-                shape = ExpressiveShapes.container("stats-goal"),
+                shape = rememberContainerShape("stats-goal", forceRounded = true),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 contentColor = MaterialTheme.colorScheme.onSurface,
             ) {
@@ -154,7 +155,7 @@ private fun StatsContent(
         item(key = "hourly") {
             val maxValue = stats.hourly.maxOrNull() ?: 0
             ShapedPanel(
-                shape = ExpressiveShapes.container("stats-hourly"),
+                shape = rememberContainerShape("stats-hourly", forceRounded = true),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 contentColor = MaterialTheme.colorScheme.onSurface,
             ) {
@@ -279,7 +280,7 @@ private fun StatMetric(
 ) {
     ShapedPanel(
         modifier = modifier,
-        shape = ExpressiveShapes.container("stat-$label"),
+        shape = rememberContainerShape("stat-$label", forceRounded = true),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
@@ -306,7 +307,7 @@ private fun RankCard(
     rows: List<StatRowUi>,
 ) {
     ShapedPanel(
-        shape = ExpressiveShapes.container("stats-$title"),
+        shape = rememberContainerShape("stats-$title", forceRounded = true),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {

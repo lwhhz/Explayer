@@ -16,11 +16,26 @@ class OfficialStreamPolicyTest {
             listOf("exhigh", "lossless", "standard"),
             OfficialStreamPolicy.levelsFor("exhigh"),
         )
+        val hires = OfficialStreamPolicy.levelsFor("hires")
+        assertEquals(listOf("hires", "lossless", "exhigh", "standard"), hires)
         val lossless = OfficialStreamPolicy.levelsFor("lossless")
         assertEquals("lossless", lossless.first())
         assertTrue("lossless ladder should include hires fallback", "hires" in lossless)
         assertEquals(lossless.size, lossless.distinct().size)
         assertEquals(listOf("standard"), OfficialStreamPolicy.levelsFor("unknown"))
+    }
+
+    @Test
+    fun downgradedOfficialResponseIsRejectedUntilCandidateMatchesActualLevel() {
+        // 请求 hires 时接口返回 exhigh：属于降档，必须拒绝并继续尝试后续候选档位。
+        assertFalse(OfficialStreamPolicy.meetsRequestedQuality("exhigh", "hires"))
+        assertFalse(OfficialStreamPolicy.meetsRequestedQuality("standard", "lossless"))
+        assertFalse(OfficialStreamPolicy.meetsRequestedQuality("", "hires"))
+        // 实际档位不低于候选档位才接受；hires 请求返回 lossless 时仍由 lossless 候选档位接住。
+        assertFalse(OfficialStreamPolicy.meetsRequestedQuality("lossless", "hires"))
+        assertTrue(OfficialStreamPolicy.meetsRequestedQuality("lossless", "lossless"))
+        assertTrue(OfficialStreamPolicy.meetsRequestedQuality("hires", "lossless"))
+        assertTrue(OfficialStreamPolicy.meetsRequestedQuality("exhigh", "exhigh"))
     }
 
     @Test

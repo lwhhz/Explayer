@@ -131,6 +131,7 @@ import com.asmusic.expressive.ui.design.LocalArtwork
 import com.asmusic.expressive.ui.design.LocalBottomOverlayInset
 import com.asmusic.expressive.ui.design.LocalExpressiveSafeDrawingInsets
 import com.asmusic.expressive.ui.design.LocalFloatingBottomBars
+import com.asmusic.expressive.ui.design.LocalPlainShapes
 import com.asmusic.expressive.ui.design.LocalPlaybackGlyphMotionEnabled
 import com.asmusic.expressive.ui.design.LocalPlaylistCoverShapeIds
 import com.asmusic.expressive.ui.design.LocalReduceMotion
@@ -250,6 +251,7 @@ fun ExpressiveApp(
     ) {
         CompositionLocalProvider(
             LocalPlaylistCoverShapeIds provides state.preferences.playlistCoverShapes,
+            LocalPlainShapes provides state.preferences.plainShapes,
             // The full-screen player/lyrics sheet hides the list and mini bar; stop their
             // now-playing glyphs from keeping a 60fps Compose frame loop alive underneath.
             LocalPlaybackGlyphMotionEnabled provides !state.playerExpanded,
@@ -600,6 +602,25 @@ internal fun tabIcon(
         AppTab.Profile -> if (selected) Icons.Rounded.Person else Icons.Outlined.Person
     }
 
+internal fun miniPlayerControlGap(
+    tabletScale: Boolean,
+    wideBar: Boolean,
+    plainShapes: Boolean,
+): Dp =
+    if (plainShapes) {
+        when {
+            tabletScale -> 14.dp
+            wideBar -> 12.dp
+            else -> 8.dp
+        }
+    } else {
+        when {
+            tabletScale -> 6.dp
+            wideBar -> 4.dp
+            else -> 2.dp
+        }
+    }
+
 @Composable
 internal fun MiniPlayerBar(
     controller: AppController,
@@ -615,6 +636,7 @@ internal fun MiniPlayerBar(
     val track = trackOverride ?: return
     val prefs = state.preferences
     val reduceMotion = LocalReduceMotion.current
+    val plainShapes = LocalPlainShapes.current
     val sharedSheetDragModifier =
         if (sheet != null) {
             Modifier.graphicsLayer {
@@ -994,12 +1016,7 @@ internal fun MiniPlayerBar(
                                     wideBar -> 24.dp
                                     else -> 22.dp
                                 }
-                            val gap =
-                                when {
-                                    tabletScale -> 6.dp
-                                    wideBar -> 4.dp
-                                    else -> 2.dp
-                                }
+                            val gap = miniPlayerControlGap(tabletScale, wideBar, plainShapes)
                             ShapedIconButton(
                                 icon = Icons.Rounded.SkipPrevious,
                                 contentDescription = "上一首",

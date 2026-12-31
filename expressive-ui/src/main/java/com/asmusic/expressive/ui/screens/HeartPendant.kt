@@ -23,7 +23,6 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -66,6 +65,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.asmusic.expressive.ui.design.AppDeviceClass
 import com.asmusic.expressive.ui.design.LocalAppDeviceClass
 import com.asmusic.expressive.ui.design.LocalReduceMotion
+import com.asmusic.expressive.ui.design.toExpressiveShape
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
@@ -80,7 +80,9 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private const val PENDANT_REST_LENGTH_DP = 44f
+// Hangs just below the top-right header actions at rest; the old 44dp rope left the badge
+// level with (or above) those controls once the status-bar inset and gravity sag were added.
+private const val PENDANT_REST_LENGTH_DP = 70f
 
 /** Tablet: anchor center sits slightly to the left of the two top-right header actions. */
 private const val PENDANT_WIDE_RIGHT_INSET_DP = 150f
@@ -308,7 +310,7 @@ internal fun HeartPendantOverlay(
         val ropeActiveColor = MaterialTheme.colorScheme.primary
         val badgeContainer = MaterialTheme.colorScheme.primary
         val badgeContent = MaterialTheme.colorScheme.onPrimary
-        val badgeShape = MaterialShapes.Cookie9Sided.toShape()
+        val badgeShape = MaterialShapes.Cookie9Sided.toExpressiveShape(plainCircle = true)
         val halfTouchPx = with(density) { (PENDANT_TOUCH_SIZE_DP / 2f).dp.toPx() }
         val badgeSize = PENDANT_BADGE_SIZE_DP.dp
         val equilibriumDistanceDp = equilibriumYDp - anchorYDp

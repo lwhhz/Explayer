@@ -1,6 +1,5 @@
 package com.kyant.backdrop.catalog
 
-import com.kyant.backdrop.catalog.appstore.music.AudioQuality
 import com.kyant.backdrop.catalog.appstore.music.MusicPlatform
 import com.kyant.backdrop.catalog.appstore.music.Song
 import kotlinx.coroutines.CancellationException
@@ -131,7 +130,7 @@ internal class StreamResolver(
                 val earlyLink = earlyOfficial.url.trim()
                 val earlyPlayable = earlyLink.isNotEmpty() && officialUsable(earlyLink)
                 if (earlyPlayable &&
-                    meetsRequestedQuality(earlyOfficial.effectiveLevel, requestedQuality)
+                    OfficialStreamPolicy.meetsRequestedQuality(earlyOfficial.effectiveLevel, requestedQuality)
                 ) {
                     return StreamOutcome.success(earlyLink, earlyOfficial.effectiveLevel)
                 }
@@ -216,15 +215,6 @@ internal class StreamResolver(
      */
     private suspend fun officialUsable(url: String): Boolean =
         withTimeoutOrNull(OfficialStreamPolicy.OFFICIAL_PROBE_TIMEOUT_MS) { playable(url) } ?: true
-
-    private fun meetsRequestedQuality(
-        actualLevel: String,
-        requestedLevel: String,
-    ): Boolean {
-        val actual = AudioQuality.fromOrNull(actualLevel.trim()) ?: return false
-        val requested = AudioQuality.fromOrNull(requestedLevel.trim()) ?: return true
-        return actual.rank >= requested.rank
-    }
 
     companion object {
         const val CACHE_TTL_MS = 10 * 60_000L

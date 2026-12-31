@@ -461,6 +461,8 @@ data class UiPreferences(
     val dynamicColor: Boolean = false,
     val coverColorMode: CoverColorModeUi = CoverColorModeUi.Off,
     val motionMode: MotionModeUi = MotionModeUi.Full,
+    /** 播放页律动视觉效果（节拍波纹、随节奏缩放等）；关闭后只保留封面呼吸。 */
+    val playerRhythmEffects: Boolean = true,
     val lyricFont: Float = 23f,
     val showMiniLyrics: Boolean = false,
     val showTranslation: Boolean = true,
@@ -473,6 +475,8 @@ data class UiPreferences(
     val searchHistory: List<String> = emptyList(),
     /** Selected player artwork shape id; "auto" follows the per-track shape. */
     val playerCoverShape: String = "auto",
+    /** 全局普通形状模式：所有 Material Shapes 替换为普通圆角矩形与圆形。 */
+    val plainShapes: Boolean = false,
     /**
      * 用户为歌单自定义的封面轮廓：`PlaylistUi.stableKey -> PlaylistCoverShapeOption.id`。
      * 只保存非默认选项；缺少 key 时跟随歌单默认形状。
@@ -921,7 +925,13 @@ interface SettingsPort {
 
     fun setMotionMode(mode: MotionModeUi)
 
+    /** 开关播放页律动视觉效果（关闭后仅保留播放时封面呼吸）。 */
+    fun setPlayerRhythmEffects(enabled: Boolean)
+
     fun setPlayerCoverShape(shapeId: String)
+
+    /** 切换全局普通形状模式。 */
+    fun setPlainShapes(enabled: Boolean)
 
     /** 保存歌单自定义封面形状映射（只保留非默认选项）。 */
     fun setPlaylistCoverShapes(shapes: Map<String, String>)

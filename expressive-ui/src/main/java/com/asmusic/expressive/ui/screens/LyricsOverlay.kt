@@ -402,16 +402,7 @@ private fun ImmersiveLyricsLayout(
                 // Only a full-screen lyrics page may hide the global status bar; in the side panel
                 // the rest of the window (rail + page) must keep its system-bar layout.
                 hideSystemStatusBar = !sidePanel,
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .then(
-                            // In the side panel the gradient chrome is opaque enough to hide the
-                            // fluid art, so the lyric surface sits between the top bar and the
-                            // transport controls and never collides with them (the phone layout
-                            // keeps the lyrics running under the gradient edges).
-                            if (sidePanel) Modifier.padding(top = 64.dp, bottom = 176.dp) else Modifier,
-                        ),
+                modifier = Modifier.fillMaxSize(),
             )
         } else {
             ImmersiveLyricsFallback(

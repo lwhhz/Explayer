@@ -12,9 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -44,9 +43,12 @@ import com.asmusic.expressive.ui.AppUiState
 import com.asmusic.expressive.ui.components.DetailTopBar
 import com.asmusic.expressive.ui.components.ErrorBlock
 import com.asmusic.expressive.ui.components.LoadingBlock
+import com.asmusic.expressive.ui.components.expressiveSegmentShape
 import com.asmusic.expressive.ui.design.AppSpacing
+import com.asmusic.expressive.ui.design.ExpressiveShapes
 import com.asmusic.expressive.ui.design.WideFormContentMaxWidth
 import com.asmusic.expressive.ui.design.expressiveBottomContentPadding
+import com.asmusic.expressive.ui.design.toExpressiveShape
 import com.asmusic.expressive.ui.design.wideCentered
 import com.asmusic.expressive.ui.port.SelfCheckRowUi
 import kotlinx.coroutines.launch
@@ -108,7 +110,8 @@ fun SelfCheckScreen(
                 ) {
                     item(key = "summary") {
                         Surface(
-                            shape = RoundedCornerShape(24.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(26.dp),
                             color =
                                 if (errorCount > 0) {
                                     MaterialTheme.colorScheme.errorContainer
@@ -116,14 +119,14 @@ fun SelfCheckScreen(
                                     MaterialTheme.colorScheme.primaryContainer
                                 },
                         ) {
-                            Column(Modifier.fillMaxWidth().padding(18.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
                                 Text(
                                     when {
                                         errorCount > 0 -> "发现 $errorCount 项需要处理"
                                         warnCount > 0 -> "基本正常，有 $warnCount 项提醒"
                                         else -> "一切正常"
                                     },
-                                    style = MaterialTheme.typography.titleLarge,
+                                    style = MaterialTheme.typography.titleLargeEmphasized,
                                     color =
                                         if (errorCount > 0) {
                                             MaterialTheme.colorScheme.onErrorContainer
@@ -143,8 +146,13 @@ fun SelfCheckScreen(
                                         },
                                 )
                                 Spacer(Modifier.height(12.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    FilledTonalButton(onClick = { attempt++ }, enabled = !repairing) { Text("重新自检") }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FilledTonalButton(
+                                        onClick = { attempt++ },
+                                        enabled = !repairing,
+                                        shape = RoundedCornerShape(50),
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                    ) { Text("重新自检") }
                                     Button(
                                         onClick = {
                                             if (!repairing) {
@@ -161,6 +169,8 @@ fun SelfCheckScreen(
                                             }
                                         },
                                         enabled = !repairing,
+                                        shape = RoundedCornerShape(50),
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                                     ) { Text(if (repairing) "修复中…" else "尝试修复") }
                                 }
                             }
@@ -172,15 +182,21 @@ fun SelfCheckScreen(
                         }
                     }
                     item(key = "disclaimer") {
-                        Text(
-                            "诊断仅检查本应用的播放内核、网络、存储与权限状态，不会上传个人数据。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = AppSpacing.xs, vertical = 2.dp),
-                        )
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(26.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        ) {
+                            Text(
+                                "诊断仅检查本应用的播放内核、网络、存储与权限状态，不会上传个人数据。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            )
+                        }
                     }
-                    items(currentRows, key = { "${it.group}-${it.label}" }) { row ->
-                        SelfCheckCard(row)
+                    itemsIndexed(currentRows, key = { _, row -> "${row.group}-${row.label}" }) { index, row ->
+                        SelfCheckRow(index = index, count = currentRows.size, row = row)
                     }
                     item(key = "bottom-space") { Spacer(Modifier.height(96.dp)) }
                 }
@@ -190,7 +206,11 @@ fun SelfCheckScreen(
 }
 
 @Composable
-private fun SelfCheckCard(row: SelfCheckRowUi) {
+private fun SelfCheckRow(
+    index: Int,
+    count: Int,
+    row: SelfCheckRowUi,
+) {
     val indicator =
         when {
             row.level <= 0 -> Color(0xFF2E7D32)
@@ -199,17 +219,25 @@ private fun SelfCheckCard(row: SelfCheckRowUi) {
         }
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = expressiveSegmentShape(index, count),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Row(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Box(
-                modifier = Modifier.padding(top = 6.dp).size(10.dp).background(indicator, CircleShape),
-            )
-            Spacer(Modifier.width(12.dp))
+            Surface(
+                modifier = Modifier.padding(top = 2.dp),
+                shape = ExpressiveShapes.avatar("selfcheck-${row.group}-${row.label}").toExpressiveShape(),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+            ) {
+                Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
+                    Box(
+                        modifier = Modifier.size(10.dp).background(indicator, CircleShape),
+                    )
+                }
+            }
             Column(Modifier.weight(1f)) {
                 if (row.group.isNotBlank()) {
                     Text(
@@ -218,7 +246,7 @@ private fun SelfCheckCard(row: SelfCheckRowUi) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Text(row.label, style = MaterialTheme.typography.titleMedium)
+                Text(row.label, style = MaterialTheme.typography.titleMediumEmphasized)
                 Spacer(Modifier.height(2.dp))
                 Text(row.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

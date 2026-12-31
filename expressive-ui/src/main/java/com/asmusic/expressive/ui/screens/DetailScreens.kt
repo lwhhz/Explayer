@@ -91,6 +91,7 @@ import com.asmusic.expressive.ui.design.ExpressiveShapes
 import com.asmusic.expressive.ui.design.WideListContentMaxWidth
 import com.asmusic.expressive.ui.design.expressiveBottomContentPadding
 import com.asmusic.expressive.ui.design.playlistCoverShapeFor
+import com.asmusic.expressive.ui.design.rememberContainerShape
 import com.asmusic.expressive.ui.design.toExpressiveShape
 import com.asmusic.expressive.ui.design.wideCentered
 import com.asmusic.expressive.ui.port.ArtistUi
@@ -794,7 +795,7 @@ private fun LazyListScope.detailSupplementalItems(
         item(key = "warning") {
             ShapedPanel(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.md),
-                shape = ExpressiveShapes.container("detail-warning"),
+                shape = rememberContainerShape("detail-warning"),
                 color = MaterialTheme.colorScheme.secondaryContainer,
                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
             ) {

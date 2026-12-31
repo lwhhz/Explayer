@@ -4,6 +4,7 @@ package com.asmusic.expressive.ui.screens
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.BarChart
@@ -24,16 +26,15 @@ import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.asmusic.expressive.ui.AppController
@@ -46,11 +47,13 @@ import com.asmusic.expressive.ui.components.PageHeaderAction
 import com.asmusic.expressive.ui.components.PageTitle
 import com.asmusic.expressive.ui.components.ShapedPanel
 import com.asmusic.expressive.ui.components.VipTag
+import com.asmusic.expressive.ui.components.expressiveSegmentShape
 import com.asmusic.expressive.ui.design.AppSpacing
 import com.asmusic.expressive.ui.design.ExpressiveShapes
 import com.asmusic.expressive.ui.design.LocalAppEntryEpoch
 import com.asmusic.expressive.ui.design.LocalReduceMotion
 import com.asmusic.expressive.ui.design.expressiveBottomContentPadding
+import com.asmusic.expressive.ui.design.rememberContainerShape
 import com.asmusic.expressive.ui.design.rememberMorphingRandomChipShape
 import com.asmusic.expressive.ui.design.toExpressiveShape
 import com.asmusic.expressive.ui.port.AccountsPort
@@ -174,48 +177,50 @@ fun ProfileScreen(
             }
         }
         item(key = "entries") {
-            ShapedPanel(
+            Column(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.md),
-                shape = ExpressiveShapes.container("profile-entries"),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                contentColor = MaterialTheme.colorScheme.onSurface,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Column {
-                    ProfileEntry(
-                        icon = Icons.Rounded.AccountCircle,
-                        title = "账号与登录",
-                        subtitle = if (loggedAccounts.isEmpty()) "3 个平台可扫码登录" else "已连接 ${loggedAccounts.size} 个账号",
-                        onClick = { controller.push(AppRoute.Accounts) },
-                    )
-                    HorizontalDivider(Modifier.padding(horizontal = 18.dp))
-                    ProfileEntry(
-                        icon = Icons.Rounded.BarChart,
-                        title = "收听统计",
-                        subtitle = "习惯、目标与年度回顾",
-                        onClick = { controller.push(AppRoute.Stats) },
-                    )
-                    HorizontalDivider(Modifier.padding(horizontal = 18.dp))
-                    ProfileEntry(
-                        icon = Icons.Rounded.Extension,
-                        title = "音源脚本",
-                        subtitle = "导入、启用与管理本地或在线脚本",
-                        onClick = { controller.push(AppRoute.Scripts) },
-                    )
-                    HorizontalDivider(Modifier.padding(horizontal = 18.dp))
-                    ProfileEntry(
-                        icon = Icons.Rounded.FactCheck,
-                        title = "诊断与修复",
-                        subtitle = "检查播放、音源脚本、网络与存储",
-                        onClick = { controller.push(AppRoute.SelfCheck) },
-                    )
-                    HorizontalDivider(Modifier.padding(horizontal = 18.dp))
-                    ProfileEntry(
-                        icon = Icons.Rounded.Settings,
-                        title = "设置",
-                        subtitle = "外观、播放、歌词与缓存",
-                        onClick = { controller.push(AppRoute.Settings) },
-                    )
-                }
+                ProfileEntry(
+                    index = 0,
+                    count = 5,
+                    icon = Icons.Rounded.AccountCircle,
+                    title = "账号与登录",
+                    subtitle = if (loggedAccounts.isEmpty()) "3 个平台可扫码登录" else "已连接 ${loggedAccounts.size} 个账号",
+                    onClick = { controller.push(AppRoute.Accounts) },
+                )
+                ProfileEntry(
+                    index = 1,
+                    count = 5,
+                    icon = Icons.Rounded.BarChart,
+                    title = "收听统计",
+                    subtitle = "习惯、目标与年度回顾",
+                    onClick = { controller.push(AppRoute.Stats) },
+                )
+                ProfileEntry(
+                    index = 2,
+                    count = 5,
+                    icon = Icons.Rounded.Extension,
+                    title = "音源脚本",
+                    subtitle = "导入、启用与管理本地或在线脚本",
+                    onClick = { controller.push(AppRoute.Scripts) },
+                )
+                ProfileEntry(
+                    index = 3,
+                    count = 5,
+                    icon = Icons.Rounded.FactCheck,
+                    title = "诊断与修复",
+                    subtitle = "检查播放、音源脚本、网络与存储",
+                    onClick = { controller.push(AppRoute.SelfCheck) },
+                )
+                ProfileEntry(
+                    index = 4,
+                    count = 5,
+                    icon = Icons.Rounded.Settings,
+                    title = "设置",
+                    subtitle = "外观、播放、歌词与缓存",
+                    onClick = { controller.push(AppRoute.Settings) },
+                )
             }
         }
         item(key = "update") {
@@ -245,7 +250,7 @@ private fun ProfileCard(
 ) {
     ShapedPanel(
         modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.md),
-        shape = ExpressiveShapes.container("profile-$name"),
+        shape = rememberContainerShape("profile-$name", forceRounded = true),
         color = MaterialTheme.colorScheme.primaryContainer,
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
     ) {
@@ -297,7 +302,7 @@ private fun MetricCard(
 ) {
     ShapedPanel(
         modifier = modifier,
-        shape = ExpressiveShapes.container("metric-$label"),
+        shape = rememberContainerShape("metric-$label", forceRounded = true),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
@@ -328,7 +333,7 @@ private fun WeeklyGoalCard(
     ShapedPanel(
         onClick = onOpenStats,
         modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.md),
-        shape = ExpressiveShapes.container("weekly-goal"),
+        shape = rememberContainerShape("weekly-goal", forceRounded = true),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
@@ -359,31 +364,61 @@ private fun WeeklyGoalCard(
 
 @Composable
 private fun ProfileEntry(
+    index: Int,
+    count: Int,
     icon: ImageVector,
     title: String,
     subtitle: String,
     onClick: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val shape = expressiveSegmentShape(index, count)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
-        Surface(
-            shape = ExpressiveShapes.chip("entry-$title").toExpressiveShape(),
-            color = MaterialTheme.colorScheme.secondaryContainer,
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .clickable(onClick = onClick)
+                    .padding(start = 14.dp, end = 12.dp, top = 12.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.padding(10.dp).size(22.dp),
-            )
+            Surface(
+                shape = ExpressiveShapes.chip("entry-$title").toExpressiveShape(),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+            ) {
+                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmallEmphasized)
+                Spacer(Modifier.height(2.dp))
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+            ) {
+                Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
         }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

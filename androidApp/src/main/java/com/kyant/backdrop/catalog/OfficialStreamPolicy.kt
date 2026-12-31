@@ -1,5 +1,6 @@
 package com.kyant.backdrop.catalog
 
+import com.kyant.backdrop.catalog.appstore.music.AudioQuality
 import com.kyant.backdrop.catalog.appstore.music.MusicPlatform
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -63,13 +64,35 @@ internal object OfficialStreamPolicy {
     fun levelsFor(level: String): List<String> =
         when (level) {
             "jymaster" -> listOf("jymaster", "sky", "jyeffect", "hires", "lossless", "exhigh", "standard")
+
             "sky" -> listOf("sky", "jyeffect", "hires", "lossless", "exhigh", "standard")
+
             "jyeffect" -> listOf("jyeffect", "hires", "lossless", "exhigh", "standard")
-            "hires" -> listOf("hires", "jyeffect", "lossless", "exhigh", "standard")
+
+            // Hi-Res 不可用时优先退到无损，而不是跳到环绕声或极高。
+            "hires" -> listOf("hires", "lossless", "exhigh", "standard")
+
             "lossless" -> listOf("lossless", "hires", "jyeffect", "exhigh", "standard")
+
             "exhigh" -> listOf("exhigh", "lossless", "standard")
+
             else -> listOf("standard")
         }.distinct()
+
+    /**
+     * 判断接口返回的实际档位是否达到本次请求候选档位。
+     * 网易云 v1 取流接口在曲库缺少请求档位时可能直接返回降档后的 level（例如请求 hires
+     * 返回 exhigh）；必须拒绝这种降档结果并继续尝试下一候选档位，而不是把降档结果当作成功。
+     * 缺少 level 的响应无法验证档位，同样视为不满足。
+     */
+    fun meetsRequestedQuality(
+        actualLevel: String,
+        requestedLevel: String,
+    ): Boolean {
+        val actual = AudioQuality.fromOrNull(actualLevel.trim()) ?: return false
+        val requested = AudioQuality.fromOrNull(requestedLevel.trim()) ?: return true
+        return actual.rank >= requested.rank
+    }
 
     fun shouldFallbackToOfficial(platform: MusicPlatform): Boolean = platform == MusicPlatform.Netease
 

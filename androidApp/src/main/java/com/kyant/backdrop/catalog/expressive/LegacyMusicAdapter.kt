@@ -2496,6 +2496,8 @@ class LegacyMusicAdapter(
                         lyricFont = old.lyricFont,
                         showMiniLyrics = own.showMiniLyrics,
                         playerCoverShape = own.playerCoverShape,
+                        plainShapes = own.plainShapes,
+                        playerRhythmEffects = own.playerRhythmEffects,
                         playlistCoverShapes = own.playlistCoverShapes,
                         lyricsImmersive = own.lyricsImmersive,
                         heartPageHeroPlaylistKeys = own.heartPageHeroPlaylistKeys,
@@ -2533,6 +2535,14 @@ class LegacyMusicAdapter(
 
             override fun setPlayerCoverShape(shapeId: String) {
                 updateExpressivePrefs { it.copy(playerCoverShape = shapeId) }
+            }
+
+            override fun setPlainShapes(enabled: Boolean) {
+                updateExpressivePrefs { it.copy(plainShapes = enabled) }
+            }
+
+            override fun setPlayerRhythmEffects(enabled: Boolean) {
+                updateExpressivePrefs { it.copy(playerRhythmEffects = enabled) }
             }
 
             override fun setPlaylistCoverShapes(shapes: Map<String, String>) {
@@ -2667,6 +2677,8 @@ class LegacyMusicAdapter(
             motionMode = motion,
             showMiniLyrics = showMiniLyrics,
             playerCoverShape = expressivePrefs.getString(KEY_PLAYER_COVER_SHAPE, "auto") ?: "auto",
+            plainShapes = expressivePrefs.getBoolean(KEY_PLAIN_SHAPES, false),
+            playerRhythmEffects = expressivePrefs.getBoolean(KEY_PLAYER_RHYTHM_EFFECTS, true),
             playlistCoverShapes = decodePlaylistCoverShapes(expressivePrefs.getString(KEY_PLAYLIST_COVER_SHAPES, "")),
             lyricsImmersive = expressivePrefs.getBoolean(KEY_LYRICS_IMMERSIVE, false),
             heartPageHeroPlaylistKeys =
@@ -2691,6 +2703,8 @@ class LegacyMusicAdapter(
             .putString(KEY_MOTION, next.motionMode.name)
             .putBoolean(KEY_MINI_LYRICS, next.showMiniLyrics)
             .putString(KEY_PLAYER_COVER_SHAPE, next.playerCoverShape)
+            .putBoolean(KEY_PLAIN_SHAPES, next.plainShapes)
+            .putBoolean(KEY_PLAYER_RHYTHM_EFFECTS, next.playerRhythmEffects)
             .putString(KEY_PLAYLIST_COVER_SHAPES, encodePlaylistCoverShapes(next.playlistCoverShapes))
             .putBoolean(KEY_LYRICS_IMMERSIVE, next.lyricsImmersive)
             .putString(KEY_HEART_PAGE_HERO_PLAYLISTS, next.heartPageHeroPlaylistKeys.joinToString("\n"))
@@ -2724,6 +2738,8 @@ class LegacyMusicAdapter(
             lyricFont = state.lyricFont,
             showMiniLyrics = own.showMiniLyrics,
             playerCoverShape = own.playerCoverShape,
+            plainShapes = own.plainShapes,
+            playerRhythmEffects = own.playerRhythmEffects,
             playlistCoverShapes = own.playlistCoverShapes,
             lyricsImmersive = own.lyricsImmersive,
             heartPageHeroPlaylistKeys = own.heartPageHeroPlaylistKeys,
@@ -2857,6 +2873,8 @@ class LegacyMusicAdapter(
         val motionMode: MotionModeUi,
         val showMiniLyrics: Boolean,
         val playerCoverShape: String,
+        val plainShapes: Boolean = false,
+        val playerRhythmEffects: Boolean = true,
         val lyricsImmersive: Boolean,
         val playlistCoverShapes: Map<String, String> = emptyMap(),
         val heartPageHeroPlaylistKeys: List<String> = emptyList(),
@@ -2902,6 +2920,8 @@ class LegacyMusicAdapter(
         const val KEY_MOTION = "motion_mode"
         const val KEY_MINI_LYRICS = "mini_player_lyrics"
         const val KEY_PLAYER_COVER_SHAPE = "player_cover_shape"
+        const val KEY_PLAIN_SHAPES = "plain_shapes"
+        const val KEY_PLAYER_RHYTHM_EFFECTS = "player_rhythm_effects"
         const val KEY_PLAYLIST_COVER_SHAPES = "playlist_cover_shapes"
         const val KEY_LYRICS_IMMERSIVE = "lyrics_immersive"
         const val KEY_HEART_PAGE_HERO_PLAYLISTS = "heart_page_hero_playlists"

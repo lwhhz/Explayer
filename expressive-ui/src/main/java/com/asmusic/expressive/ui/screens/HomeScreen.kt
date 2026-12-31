@@ -83,6 +83,7 @@ import com.asmusic.expressive.ui.design.LocalAppDeviceClass
 import com.asmusic.expressive.ui.design.LocalAppEntryEpoch
 import com.asmusic.expressive.ui.design.LocalReduceMotion
 import com.asmusic.expressive.ui.design.expressiveBottomContentPadding
+import com.asmusic.expressive.ui.design.rememberContainerShape
 import com.asmusic.expressive.ui.design.rememberMorphingRandomChipPair
 import com.asmusic.expressive.ui.design.responsiveGridColumns
 import com.asmusic.expressive.ui.port.PlaylistKindUi
@@ -148,7 +149,7 @@ fun HomeScreen(
                 item(key = "login-cta") {
                     ShapedPanel(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.md, vertical = 4.dp),
-                        shape = ExpressiveShapes.container("home-login"),
+                        shape = rememberContainerShape("home-login"),
                         color = MaterialTheme.colorScheme.secondaryContainer,
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     ) {

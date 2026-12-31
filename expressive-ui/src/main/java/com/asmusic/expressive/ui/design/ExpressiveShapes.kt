@@ -9,7 +9,9 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialShapes
@@ -42,6 +44,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.graphics.shapes.CornerRounding
 import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.RoundedPolygon
 
@@ -64,7 +67,6 @@ object ExpressiveShapes {
             MaterialShapes.Cookie12Sided,
             MaterialShapes.Puffy,
             MaterialShapes.PuffyDiamond,
-            MaterialShapes.Slanted,
             MaterialShapes.Bun,
             MaterialShapes.Arch,
         )
@@ -77,7 +79,6 @@ object ExpressiveShapes {
             MaterialShapes.Cookie9Sided,
             MaterialShapes.Cookie12Sided,
             MaterialShapes.PuffyDiamond,
-            MaterialShapes.Slanted,
         )
 
     /** Soft scalloped shapes for people/avatars; close enough to a circle to keep faces legible. */
@@ -96,7 +97,6 @@ object ExpressiveShapes {
             MaterialShapes.Cookie6Sided,
             MaterialShapes.SoftBurst,
             MaterialShapes.Sunny,
-            MaterialShapes.Slanted,
             MaterialShapes.Flower,
         )
 
@@ -116,7 +116,6 @@ object ExpressiveShapes {
             MaterialShapes.Cookie4Sided,
             MaterialShapes.Puffy,
             MaterialShapes.Cookie6Sided,
-            MaterialShapes.Slanted,
             MaterialShapes.Cookie9Sided,
         )
 
@@ -129,7 +128,6 @@ object ExpressiveShapes {
             MaterialShapes.Cookie9Sided,
             MaterialShapes.Cookie12Sided,
             MaterialShapes.PuffyDiamond,
-            MaterialShapes.Slanted,
             MaterialShapes.Sunny,
         )
 
@@ -142,7 +140,6 @@ object ExpressiveShapes {
             MaterialShapes.Cookie9Sided,
             MaterialShapes.Cookie12Sided,
             MaterialShapes.PuffyDiamond,
-            MaterialShapes.Slanted,
             MaterialShapes.Sunny,
         )
 
@@ -155,7 +152,6 @@ object ExpressiveShapes {
             MaterialShapes.Cookie9Sided,
             MaterialShapes.Cookie12Sided,
             MaterialShapes.PuffyDiamond,
-            MaterialShapes.Slanted,
             MaterialShapes.Sunny,
         )
 
@@ -168,9 +164,30 @@ object ExpressiveShapes {
             MaterialShapes.Sunny,
         )
 
-    val selectedRowShape: RoundedPolygon = MaterialShapes.Slanted
+    val selectedRowShape: RoundedPolygon = MaterialShapes.Cookie9Sided
 
     val badgeShape: RoundedPolygon = MaterialShapes.Cookie9Sided
+
+    /** 封面形状「圆角矩形」选项专用的普通圆角矩形。 */
+    val playerCoverRoundedRectShape: Shape =
+        AdaptiveRoundedRectShape(fraction = 0.16f, minRadius = 12.dp, maxRadius = 32.dp)
+
+    /**
+     * 把圆角矩形表示为归一化 [RoundedPolygon]（圆角半径按短边占比），
+     * 这样播放页从 Material Shapes 切换到圆角矩形时也能复用 Morph 过渡。
+     */
+    fun playerCoverRoundedRectPolygon(radiusFraction: Float): RoundedPolygon =
+        RoundedPolygon(
+            floatArrayOf(-0.5f, -0.5f, 0.5f, -0.5f, 0.5f, 0.5f, -0.5f, 0.5f),
+            CornerRounding(radiusFraction.coerceIn(0f, 0.5f), 0f),
+        ).normalized()
+
+    /** 全局普通形状模式下替代 MaterialShape 的圆角矩形。 */
+    private val plainRoundedRectShape: Shape =
+        AdaptiveRoundedRectShape(fraction = 0.22f, minRadius = 10.dp, maxRadius = 28.dp)
+
+    /** 全局普通形状模式：曲奇/斜切等 MaterialShape 一律退化为普通圆角矩形或圆形。 */
+    fun plainShape(circle: Boolean = false): Shape = if (circle) CircleShape else plainRoundedRectShape
 
     /**
      * Asymmetric rounded containers for text-heavy or interactive cards.
@@ -223,7 +240,14 @@ object ExpressiveShapes {
     val selectedRowBackgroundShape: Shape =
         AdaptiveRoundedRectShape(fraction = 0.24f, minRadius = 14.dp, maxRadius = 22.dp)
 
-    fun container(key: String): Shape {
+    private val plainContainerShape: Shape = RoundedCornerShape(24.dp)
+
+    fun container(
+        key: String,
+        plain: Boolean = false,
+        forceRounded: Boolean = false,
+    ): Shape {
+        if (plain || forceRounded) return plainContainerShape
         val hash = "container::$key".hashCode()
         return containerShapes[((hash % containerShapes.size) + containerShapes.size) % containerShapes.size]
     }
@@ -295,9 +319,26 @@ object ExpressiveShapes {
     }
 }
 
+/** 全局普通形状模式；开启后所有 Material Shapes 都替换为普通圆角矩形或圆形。 */
+val LocalPlainShapes = compositionLocalOf { false }
+
+/** 普通形状模式下把非对称异形卡片容器换成统一圆角矩形；Material 模式保留原异形轮廓。 */
+@Composable
+fun rememberContainerShape(
+    key: String,
+    forceRounded: Boolean = false,
+): Shape {
+    val plain = LocalPlainShapes.current
+    return remember(key, plain, forceRounded) { ExpressiveShapes.container(key, plain, forceRounded) }
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun RoundedPolygon.toExpressiveShape(): Shape = this.toShape()
+fun RoundedPolygon.toExpressiveShape(plainCircle: Boolean = false): Shape {
+    val plain = LocalPlainShapes.current
+    if (plain) return remember(plainCircle) { ExpressiveShapes.plainShape(plainCircle) }
+    return this.toShape()
+}
 
 /** Dock-aware rounded rectangle; only the bottom corners morph between 12dp and 28dp. */
 class DockAwarePlayerBarShape(
@@ -391,9 +432,27 @@ fun rememberMorphShape(
     progress: Float,
     from: RoundedPolygon,
     to: RoundedPolygon,
+    plainCircle: Boolean = false,
 ): Shape {
+    if (LocalPlainShapes.current) return remember(plainCircle) { ExpressiveShapes.plainShape(plainCircle) }
     val morph = remember(from, to) { Morph(from, to) }
     return remember(morph, progress) { MorphShape(morph, progress) }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun rememberMorphingCoverShape(
+    roundedRect: Boolean,
+    roundedRectPolygon: RoundedPolygon,
+    polygon: RoundedPolygon,
+    reduceMotion: Boolean,
+): Shape {
+    if (LocalPlainShapes.current) {
+        return remember(roundedRect) {
+            if (roundedRect) ExpressiveShapes.playerCoverRoundedRectShape else ExpressiveShapes.plainShape()
+        }
+    }
+    return rememberMorphingShape(if (roundedRect) roundedRectPolygon else polygon, reduceMotion)
 }
 
 /**
@@ -407,7 +466,9 @@ fun rememberMorphShape(
 fun rememberMorphingShape(
     target: RoundedPolygon,
     reduceMotion: Boolean,
+    plainCircle: Boolean = false,
 ): Shape {
+    if (LocalPlainShapes.current) return remember(plainCircle) { ExpressiveShapes.plainShape(plainCircle) }
     val from = remember { mutableStateOf(target) }
     val to = remember { mutableStateOf(target) }
     val progress = remember { Animatable(1f) }
@@ -444,7 +505,12 @@ private fun rememberMorphingRandomPair(
     reduceMotion: Boolean,
     initial: () -> Pair<RoundedPolygon, RoundedPolygon>,
     reroll: (Pair<RoundedPolygon, RoundedPolygon>) -> Pair<RoundedPolygon, RoundedPolygon>,
+    plainCircle: Boolean = false,
 ): Pair<Shape, Shape> {
+    if (LocalPlainShapes.current) {
+        val shape = remember(plainCircle) { ExpressiveShapes.plainShape(plainCircle) }
+        return shape to shape
+    }
     var shapes by remember { mutableStateOf(initial()) }
     var lastTrigger by remember { mutableStateOf(trigger) }
     LaunchedEffect(trigger) {
@@ -453,8 +519,8 @@ private fun rememberMorphingRandomPair(
             shapes = reroll(shapes)
         }
     }
-    return rememberMorphingShape(shapes.first, reduceMotion) to
-        rememberMorphingShape(shapes.second, reduceMotion)
+    return rememberMorphingShape(shapes.first, reduceMotion, plainCircle) to
+        rememberMorphingShape(shapes.second, reduceMotion, plainCircle)
 }
 
 /**
@@ -510,6 +576,7 @@ fun rememberMorphingSkipPair(
         reduceMotion = reduceMotion,
         initial = { ExpressiveShapes.skipPair() },
         reroll = { ExpressiveShapes.skipPair(exclude = it) },
+        plainCircle = true,
     )
 
 /**
@@ -534,6 +601,18 @@ fun PlaybackShapeGlyph(
 ) {
     val reduceMotion = LocalReduceMotion.current
     val motionEnabled = LocalPlaybackGlyphMotionEnabled.current
+    val tint = if (color == Color.Unspecified) MaterialTheme.colorScheme.primary else color
+    if (LocalPlainShapes.current) {
+        Canvas(
+            modifier =
+                modifier
+                    .size(size)
+                    .semantics { contentDescription?.let { this.contentDescription = it } },
+        ) {
+            drawCircle(color = tint)
+        }
+        return
+    }
     val animate = isPlaying && !reduceMotion && motionEnabled
     val morph = remember { Morph(MaterialShapes.Circle, MaterialShapes.Cookie4Sided) }
     val progress: Float
@@ -568,7 +647,6 @@ fun PlaybackShapeGlyph(
         progress = if (isPlaying) 1f else 0.35f
         rotation = 0f
     }
-    val tint = if (color == Color.Unspecified) MaterialTheme.colorScheme.primary else color
     val path = remember { Path() }
     Canvas(
         modifier =

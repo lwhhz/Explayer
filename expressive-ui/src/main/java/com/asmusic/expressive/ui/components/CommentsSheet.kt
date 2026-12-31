@@ -484,7 +484,7 @@ fun CommentsSheet(
                                         showDelete = reply.userId != 0L && reply.userId == comments.currentUserId,
                                         hideQuote = repeatsParentQuote,
                                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        shape = commentSegmentShape(index, replies.size),
+                                        shape = expressiveSegmentShape(index, replies.size),
                                         onClick = {
                                             composerReply = reply
                                             runCatching { focusRequester.requestFocus() }
@@ -541,7 +541,7 @@ fun CommentsSheet(
                                 showDelete = comment.userId != 0L && comment.userId == comments.currentUserId,
                                 isHot = sort == CommentSortUi.Hottest && comment.id in hotCommentIds,
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                shape = commentSegmentShape(index, visibleComments.size),
+                                shape = expressiveSegmentShape(index, visibleComments.size),
                                 onClick = { openThread(comment) },
                                 onLike = { toggleLike(comment) },
                                 onReply = { openThread(comment) },
@@ -676,18 +676,6 @@ fun CommentsSheet(
     }
 }
 
-/** Expressive 分段列表形状：首尾大圆角、中间 6dp 细圆角，条目之间用 4dp 间隙分组。 */
-private fun commentSegmentShape(
-    index: Int,
-    count: Int,
-): Shape =
-    when {
-        count <= 1 -> RoundedCornerShape(26.dp)
-        index == 0 -> RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
-        index == count - 1 -> RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 26.dp, bottomEnd = 26.dp)
-        else -> RoundedCornerShape(6.dp)
-    }
-
 @Composable
 private fun CommentRow(
     comment: CommentUi,
@@ -757,7 +745,7 @@ private fun CommentRow(
                     }
                     if (isHot) {
                         Surface(
-                            shape = MaterialShapes.Cookie4Sided.toShape(),
+                            shape = MaterialShapes.Cookie4Sided.toExpressiveShape(plainCircle = true),
                             color = MaterialTheme.colorScheme.tertiaryContainer,
                             contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                         ) {

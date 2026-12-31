@@ -1184,10 +1184,14 @@ class NeteaseDirect(
             if (lv == "sky") payload.put("immerseType", "c51")
             val path = "/api/song/enhance/player/url/v1"
             val eapiStream = parse(eapi(path, payload).body)
-            if (eapiStream != null) return eapiStream
+            if (eapiStream != null && OfficialStreamPolicy.meetsRequestedQuality(eapiStream.level, lv)) {
+                return eapiStream
+            }
             // eapi 取流接口在部分网络环境返回 -460（网络环境存在风险），
             // 同路径 weapi 仍会按 level 返回真实档位（真机已验证 Hi-Res / 超清母带）。
-            return parse(weapi(path, payload).body)
+            // 若接口对当前候选档位降档返回，则拒绝该结果，让外层继续尝试下一档。
+            val weapiStream = parse(weapi(path, payload).body)
+            return weapiStream?.takeIf { OfficialStreamPolicy.meetsRequestedQuality(it.level, lv) }
         }
 
         suspend fun attemptLegacy(): SongStream? {

@@ -1018,8 +1018,16 @@ fun fakePorts(seed: FakeMusicState = FakeMusicState()): MusicPorts {
                 seed.preferences.value = seed.preferences.value.copy(motionMode = mode)
             }
 
+            override fun setPlayerRhythmEffects(enabled: Boolean) {
+                seed.preferences.value = seed.preferences.value.copy(playerRhythmEffects = enabled)
+            }
+
             override fun setPlayerCoverShape(shapeId: String) {
                 seed.preferences.value = seed.preferences.value.copy(playerCoverShape = shapeId)
+            }
+
+            override fun setPlainShapes(enabled: Boolean) {
+                seed.preferences.value = seed.preferences.value.copy(plainShapes = enabled)
             }
 
             override fun setPlaylistCoverShapes(shapes: Map<String, String>) {
@@ -1158,7 +1166,7 @@ fun fakePorts(seed: FakeMusicState = FakeMusicState()): MusicPorts {
                         name = existing?.name ?: fallbackName.replaceFirstChar { it.uppercase() },
                         version = "1.0.0",
                         description = "通过链接导入的示例脚本",
-                        enabled = existing?.enabled ?: false,
+                        enabled = existing?.enabled ?: true,
                         catalogId = catalogId,
                         sourceUrl = url,
                     )

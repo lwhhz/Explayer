@@ -90,6 +90,17 @@ class ExpressiveAppRobolectricTest {
         rule.mainClock.autoAdvance = false
     }
 
+    private fun expandSettingsSection(
+        section: String,
+        expectedContent: String,
+    ) {
+        rule.mainClock.autoAdvance = true
+        rule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText(section))
+        rule.onNodeWithText(section).performSemanticsAction(SemanticsActions.OnClick)
+        rule.mainClock.autoAdvance = false
+        waitForText(expectedContent)
+    }
+
     private fun waitForDescription(description: String) {
         rule.waitUntil(timeoutMillis = 10_000) {
             rule.mainClock.advanceTimeBy(64)
@@ -222,8 +233,10 @@ class ExpressiveAppRobolectricTest {
         waitForText("账号与登录")
         scrollAndClick("设置")
         waitForText("设置")
+        expandSettingsSection("歌词", "歌词字号")
         rule.mainClock.autoAdvance = true
         rule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("底部播放栏歌词"))
+        rule.mainClock.autoAdvance = false
         rule.onNodeWithContentDescription("底部播放栏歌词").performSemanticsAction(SemanticsActions.OnClick)
         rule.mainClock.autoAdvance = false
         rule.waitUntil(timeoutMillis = 10_000) {
@@ -281,21 +294,21 @@ class ExpressiveAppRobolectricTest {
         rule.onNodeWithTag("script-url-input").performTextInput("https://example.com/test.js")
         rule.onNodeWithText("导入链接").performSemanticsAction(SemanticsActions.OnClick)
         waitForText("Test")
-        waitForText("1.0.0 · 已停用")
-        rule.runOnIdle {
-            val script = seed.scripts.value.single()
-            assertEquals(1, seed.scripts.value.size)
-            assertFalse(script.enabled)
-        }
-
-        rule.mainClock.autoAdvance = true
-        rule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("启用"))
-        rule.mainClock.autoAdvance = false
-        rule.onNodeWithText("启用").performSemanticsAction(SemanticsActions.OnClick)
         waitForText("1.0.0 · 已启用")
         rule.runOnIdle {
             val script = seed.scripts.value.single()
+            assertEquals(1, seed.scripts.value.size)
             assertTrue(script.enabled)
+        }
+
+        rule.mainClock.autoAdvance = true
+        rule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("停用"))
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithText("停用").performSemanticsAction(SemanticsActions.OnClick)
+        waitForText("1.0.0 · 已停用")
+        rule.runOnIdle {
+            val script = seed.scripts.value.single()
+            assertFalse(script.enabled)
         }
 
         rule.mainClock.autoAdvance = true
@@ -323,11 +336,11 @@ class ExpressiveAppRobolectricTest {
         rule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("DemoSource"))
         rule.mainClock.autoAdvance = false
         rule.onNodeWithText("导入").performSemanticsAction(SemanticsActions.OnClick)
-        waitForText("已安装 v1.0.0 · 已停用")
+        waitForText("已安装 v1.0.0")
         rule.runOnIdle {
             val script = seed.scripts.value.single()
             assertEquals("demo-source", script.catalogId)
-            assertFalse(script.enabled)
+            assertTrue(script.enabled)
         }
 
         rule.onNodeWithText("卸载").performSemanticsAction(SemanticsActions.OnClick)
@@ -344,6 +357,7 @@ class ExpressiveAppRobolectricTest {
         waitForText("音源脚本")
         scrollAndClick("设置")
         waitForText("设置")
+        expandSettingsSection("脚本与诊断", "自检与修复")
 
         rule.mainClock.autoAdvance = true
         rule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("自检与修复"))
@@ -362,7 +376,8 @@ class ExpressiveAppRobolectricTest {
         rule.onNodeWithText("我的").performClick()
         waitForText("账号与登录")
         scrollAndClick("设置")
-        waitForText("浅色")
+        waitForText("设置")
+        expandSettingsSection("播放", "Wi‑Fi 音质")
 
         rule.mainClock.autoAdvance = true
         rule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("Wi‑Fi 音质"))
@@ -391,16 +406,30 @@ class ExpressiveAppRobolectricTest {
         rule.onNodeWithText("我的").performClick()
         waitForText("账号与登录")
         scrollAndClick("设置")
-        waitForText("浅色")
+        waitForText("设置")
+        expandSettingsSection("外观", "浅色")
 
-        rule.onNodeWithText("浅色").performClick()
+        rule.onNodeWithText("浅色").performSemanticsAction(SemanticsActions.OnClick)
         rule.runOnIdle { assertEquals(ThemeModeUi.Light, seed.preferences.value.themeMode) }
 
         scrollAndClick("仅播放页")
         rule.runOnIdle { assertEquals(CoverColorModeUi.PlayerOnly, seed.preferences.value.coverColorMode) }
 
+        rule.mainClock.autoAdvance = true
+        rule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("普通形状"))
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithContentDescription("普通形状").performSemanticsAction(SemanticsActions.OnClick)
+        rule.runOnIdle { assertTrue(seed.preferences.value.plainShapes) }
+
+        expandSettingsSection("动效", "减少动态")
         scrollAndClick("减少动态")
         rule.runOnIdle { assertEquals(MotionModeUi.Reduced, seed.preferences.value.motionMode) }
+
+        rule.mainClock.autoAdvance = true
+        rule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("播放页律动视觉效果"))
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithContentDescription("播放页律动视觉效果").performSemanticsAction(SemanticsActions.OnClick)
+        rule.runOnIdle { assertFalse(seed.preferences.value.playerRhythmEffects) }
     }
 
     @Test
@@ -413,6 +442,7 @@ class ExpressiveAppRobolectricTest {
         waitForText("账号与登录")
         scrollAndClick("设置")
         waitForText("设置")
+        expandSettingsSection("歌词", "歌词字号")
 
         rule.mainClock.autoAdvance = true
         rule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("显示翻译"))
@@ -422,6 +452,23 @@ class ExpressiveAppRobolectricTest {
         rule.onAllNodesWithText("沉浸歌词动态背景").assertCountEquals(0)
         rule.onAllNodesWithContentDescription("高性能影响").assertCountEquals(0)
         rule.onAllNodesWithText("逐字高亮").assertCountEquals(0)
+    }
+
+    @Test
+    fun settingsUsesProgressiveDisclosureForSections() {
+        mount(fakePorts())
+        waitForText("每日精选")
+
+        rule.onNodeWithText("我的").performClick()
+        waitForText("账号与登录")
+        scrollAndClick("设置")
+        waitForText("按分类展开，调整需要的设置")
+        rule.onNodeWithText("主题模式").assertDoesNotExist()
+        rule.onNodeWithText("歌词字号").assertDoesNotExist()
+
+        expandSettingsSection("外观", "主题模式")
+        rule.onNodeWithText("主题模式").assertExists()
+        rule.onNodeWithText("歌词字号").assertDoesNotExist()
     }
 
     @Test
@@ -1321,6 +1368,47 @@ class ExpressiveAppRobolectricTest {
     }
 
     @Test
+    fun plainShapesHideShapePickerAndInlinePreviousNextAroundCapsule() {
+        val seed = FakeMusicState()
+        seed.preferences.value = seed.preferences.value.copy(plainShapes = true)
+        mount(fakePorts(seed))
+        waitForText("每日精选")
+        rule.onNodeWithText("播放 6 首").performClick()
+        waitForDescription("暂停")
+        rule.onAllNodesWithText("夜航信号").onLast().performSemanticsAction(SemanticsActions.OnClick)
+        waitForText("正在播放")
+
+        rule.onAllNodesWithContentDescription("选择封面形状").assertCountEquals(0)
+        rule.onNodeWithContentDescription("添加到歌单").assertExists()
+
+        val previous =
+            rule
+                .onAllNodesWithContentDescription("上一首")
+                .onLast()
+                .fetchSemanticsNode()
+                .boundsInRoot
+        val next =
+            rule
+                .onAllNodesWithContentDescription("下一首")
+                .onLast()
+                .fetchSemanticsNode()
+                .boundsInRoot
+        val pause = rule.onNodeWithContentDescription("暂停").fetchSemanticsNode().boundsInRoot
+        assertTrue("previous should sit left of capsule: $previous vs $pause", previous.right <= pause.left + 1f)
+        assertTrue("next should sit right of capsule: $next vs $pause", next.left >= pause.right - 1f)
+
+        val firstKey =
+            seed.session.value.current
+                ?.key
+        rule.onAllNodesWithContentDescription("下一首").onLast().performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.mainClock.advanceTimeBy(64)
+            seed.session.value.current
+                ?.key != firstKey
+        }
+    }
+
+    @Test
     fun playerShapePickerUpdatesPreferenceAndDismisses() {
         val seed = FakeMusicState()
         mount(fakePorts(seed))
@@ -1332,7 +1420,19 @@ class ExpressiveAppRobolectricTest {
 
         rule.onNodeWithContentDescription("选择封面形状").performClick()
         waitForText("封面形状")
-        rule.onNodeWithText("蓬松菱形").performClick()
+        waitForText("圆角矩形")
+        rule.mainClock.advanceTimeBy(512)
+        rule.onNodeWithText("圆角矩形").performSemanticsAction(SemanticsActions.OnClick)
+        rule.runOnIdle { assertEquals("rounded_rect", seed.preferences.value.playerCoverShape) }
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.mainClock.advanceTimeBy(64)
+            rule.onAllNodesWithText("封面形状").fetchSemanticsNodes().isEmpty()
+        }
+
+        rule.onNodeWithContentDescription("选择封面形状").performClick()
+        waitForText("封面形状")
+        rule.mainClock.advanceTimeBy(512)
+        rule.onNodeWithText("蓬松菱形").performSemanticsAction(SemanticsActions.OnClick)
         rule.runOnIdle { assertEquals("puffy_diamond", seed.preferences.value.playerCoverShape) }
         rule.waitUntil(timeoutMillis = 10_000) {
             rule.mainClock.advanceTimeBy(64)

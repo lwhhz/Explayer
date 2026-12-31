@@ -47,7 +47,6 @@ import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -89,9 +88,11 @@ import com.asmusic.expressive.ui.components.expressivePressScale
 import com.asmusic.expressive.ui.components.playModeIcon
 import com.asmusic.expressive.ui.design.AppDeviceClass
 import com.asmusic.expressive.ui.design.LocalAppDeviceClass
+import com.asmusic.expressive.ui.design.LocalPlainShapes
 import com.asmusic.expressive.ui.design.LocalReduceMotion
 import com.asmusic.expressive.ui.design.MusicPulseState
 import com.asmusic.expressive.ui.design.rememberMorphingSkipPair
+import com.asmusic.expressive.ui.design.toExpressiveShape
 import com.asmusic.expressive.ui.port.LyricsUi
 import com.asmusic.expressive.ui.port.TrackUi
 import com.asmusic.expressive.ui.registry.BADGE_ATTR_SUBJECT_KIND
@@ -109,6 +110,7 @@ internal fun PlayerTopBar(
     onOpenShapePicker: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onCollapse: () -> Unit,
+    showShapePicker: Boolean = true,
     dragHandleModifier: Modifier = Modifier,
     modifier: Modifier = Modifier,
 ) {
@@ -140,16 +142,18 @@ internal fun PlayerTopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            ShapedIconButton(
-                icon = Icons.Rounded.FormatShapes,
-                contentDescription = "选择封面形状",
-                onClick = onOpenShapePicker,
-                modifier = Modifier.size(48.dp),
-                shape = shapePickerShape,
-                containerColor = scheme.tertiaryContainer,
-                contentColor = scheme.onTertiaryContainer,
-                iconSize = 23.dp,
-            )
+            if (showShapePicker) {
+                ShapedIconButton(
+                    icon = Icons.Rounded.FormatShapes,
+                    contentDescription = "选择封面形状",
+                    onClick = onOpenShapePicker,
+                    modifier = Modifier.size(48.dp),
+                    shape = shapePickerShape,
+                    containerColor = scheme.tertiaryContainer,
+                    contentColor = scheme.onTertiaryContainer,
+                    iconSize = 23.dp,
+                )
+            }
             ShapedIconButton(
                 icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
                 contentDescription = "添加到歌单",
@@ -174,9 +178,11 @@ internal fun PlayerStage(
     onNext: () -> Unit,
     onOpenArtist: (() -> Unit)? = null,
     onOpenAlbum: (() -> Unit)? = null,
+    rhythmEffectsEnabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val reduceMotion = LocalReduceMotion.current
+    val plainShapes = LocalPlainShapes.current
     val registries = LocalExpressiveRegistries.current
     val sourceBadges =
         remember(track.key, track.sourceLabel, registries) {
@@ -206,47 +212,57 @@ internal fun PlayerStage(
         val iconShift = shapeSize / 6f
         val iconSize = (shapeSize * 0.24f).coerceIn(32.dp, 42.dp)
         val lanePadding = visibleWidth + 16.dp
-        Box(Modifier.fillMaxWidth().heightIn(min = shapeSize)) {
-            GiantSkipButton(
-                icon = Icons.Rounded.SkipPrevious,
-                contentDescription = "上一首",
-                onClick = onPrevious,
-                shape = previousShape,
-                breathScale = breathScale,
-                pulse = pulse,
-                modifier =
-                    Modifier
-                        .align(Alignment.CenterStart)
-                        .offset(x = -hiddenOffset)
-                        .size(shapeSize),
-                iconSize = iconSize,
-                iconOffset = iconShift,
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-            )
-            GiantSkipButton(
-                icon = Icons.Rounded.SkipNext,
-                contentDescription = "下一首",
-                onClick = onNext,
-                shape = nextShape,
-                breathScale = breathScale,
-                pulse = pulse,
-                modifier =
-                    Modifier
-                        .align(Alignment.CenterEnd)
-                        .offset(x = hiddenOffset)
-                        .size(shapeSize),
-                iconSize = iconSize,
-                iconOffset = -iconShift,
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-            )
+        val stageModifier =
+            if (plainShapes) {
+                Modifier.fillMaxWidth()
+            } else {
+                Modifier.fillMaxWidth().heightIn(min = shapeSize)
+            }
+        Box(stageModifier) {
+            if (!plainShapes) {
+                GiantSkipButton(
+                    icon = Icons.Rounded.SkipPrevious,
+                    contentDescription = "上一首",
+                    onClick = onPrevious,
+                    shape = previousShape,
+                    breathScale = breathScale,
+                    pulse = pulse,
+                    rhythmEffectsEnabled = rhythmEffectsEnabled,
+                    modifier =
+                        Modifier
+                            .align(Alignment.CenterStart)
+                            .offset(x = -hiddenOffset)
+                            .size(shapeSize),
+                    iconSize = iconSize,
+                    iconOffset = iconShift,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                )
+                GiantSkipButton(
+                    icon = Icons.Rounded.SkipNext,
+                    contentDescription = "下一首",
+                    onClick = onNext,
+                    shape = nextShape,
+                    breathScale = breathScale,
+                    pulse = pulse,
+                    rhythmEffectsEnabled = rhythmEffectsEnabled,
+                    modifier =
+                        Modifier
+                            .align(Alignment.CenterEnd)
+                            .offset(x = hiddenOffset)
+                            .size(shapeSize),
+                    iconSize = iconSize,
+                    iconOffset = -iconShift,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                )
+            }
             Column(
                 modifier =
                     Modifier
                         .align(Alignment.Center)
                         .fillMaxWidth()
-                        .padding(horizontal = lanePadding, vertical = 4.dp),
+                        .padding(horizontal = if (plainShapes) 16.dp else lanePadding, vertical = 4.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -355,6 +371,7 @@ private fun GiantSkipButton(
     shape: Shape,
     breathScale: Float,
     pulse: MusicPulseState?,
+    rhythmEffectsEnabled: Boolean,
     modifier: Modifier = Modifier,
     iconSize: Dp = 38.dp,
     iconOffset: Dp = 0.dp,
@@ -371,7 +388,12 @@ private fun GiantSkipButton(
                     val energy = pulse?.energy ?: 0f
                     val onset = pulse?.onset ?: 0f
                     val beatPulse = pulse?.beatPulse ?: 0f
-                    val scale = breathScale * (1f + 0.018f * energy + 0.04f * beatPulse + 0.012f * onset)
+                    val scale =
+                        if (rhythmEffectsEnabled) {
+                            breathScale * (1f + 0.018f * energy + 0.04f * beatPulse + 0.012f * onset)
+                        } else {
+                            1f
+                        }
                     scaleX = scale
                     scaleY = scale
                 }.semantics(mergeDescendants = true) { role = Role.Button },
@@ -414,6 +436,80 @@ internal fun PlaybackCapsule(
     )
 }
 
+@Composable
+internal fun PlaybackTransport(
+    plainShapes: Boolean,
+    isPlaying: Boolean,
+    positionMs: Long,
+    durationMs: Long,
+    onTogglePlay: () -> Unit,
+    onSeekFraction: (Float) -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (!plainShapes) {
+        PlaybackCapsule(
+            isPlaying = isPlaying,
+            positionMs = positionMs,
+            durationMs = durationMs,
+            onTogglePlay = onTogglePlay,
+            onSeekFraction = onSeekFraction,
+            modifier = modifier.fillMaxWidth(),
+        )
+        return
+    }
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        PlainSkipButton(
+            icon = Icons.Rounded.SkipPrevious,
+            contentDescription = "上一首",
+            onClick = onPrevious,
+        )
+        PlaybackCapsule(
+            isPlaying = isPlaying,
+            positionMs = positionMs,
+            durationMs = durationMs,
+            onTogglePlay = onTogglePlay,
+            onSeekFraction = onSeekFraction,
+            modifier = Modifier.weight(1f),
+        )
+        PlainSkipButton(
+            icon = Icons.Rounded.SkipNext,
+            contentDescription = "下一首",
+            onClick = onNext,
+        )
+    }
+}
+
+@Composable
+private fun PlainSkipButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.width(58.dp).height(64.dp).semantics(mergeDescendants = true) { role = Role.Button },
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                modifier = Modifier.size(28.dp),
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun PlayerBottomDock(
@@ -424,6 +520,7 @@ internal fun PlayerBottomDock(
     modifier: Modifier = Modifier,
 ) {
     val player = state.player
+    val plainShapes = LocalPlainShapes.current
     val lyricsValue = (lyricsLoad as? LoadState.Success)?.value
     val hasLyrics = lyricsValue?.lines?.isNotEmpty() == true
     val lyricsMessage = lyricsValue?.message
@@ -448,7 +545,7 @@ internal fun PlayerBottomDock(
                 contentDescription = "播放模式：${player.playMode.label}",
                 onClick = controller::cyclePlayMode,
                 modifier = Modifier.size(56.dp),
-                shape = MaterialShapes.Cookie7Sided.toShape(),
+                shape = MaterialShapes.Cookie7Sided.toExpressiveShape(plainCircle = plainShapes),
                 containerColor = sideContainer,
                 contentColor = sideContent,
                 iconSize = 24.dp,
@@ -494,7 +591,7 @@ internal fun PlayerBottomDock(
                 contentDescription = "播放队列",
                 onClick = { controller.setQueueExpanded(true) },
                 modifier = Modifier.size(56.dp),
-                shape = MaterialShapes.Cookie9Sided.toShape(),
+                shape = MaterialShapes.Cookie7Sided.toExpressiveShape(plainCircle = plainShapes),
                 containerColor = sideContainer,
                 contentColor = sideContent,
                 iconSize = 24.dp,

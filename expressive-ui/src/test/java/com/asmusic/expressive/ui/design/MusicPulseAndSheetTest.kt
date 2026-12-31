@@ -1,14 +1,29 @@
 package com.asmusic.expressive.ui.design
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialShapes
+import androidx.compose.ui.unit.dp
+import androidx.graphics.shapes.Morph
+import com.asmusic.expressive.ui.components.expressiveSegmentShape
+import com.asmusic.expressive.ui.miniPlayerControlGap
 import com.asmusic.expressive.ui.port.AudioEnergyFrame
+import com.asmusic.expressive.ui.port.CoverColorModeUi
+import com.asmusic.expressive.ui.port.MotionModeUi
+import com.asmusic.expressive.ui.port.ThemeModeUi
+import com.asmusic.expressive.ui.port.UiPreferences
+import com.asmusic.expressive.ui.screens.appearanceSettingsSummary
+import com.asmusic.expressive.ui.screens.lyricsSettingsSummary
+import com.asmusic.expressive.ui.screens.motionSettingsSummary
+import com.asmusic.expressive.ui.screens.playbackSettingsSummary
+import com.asmusic.expressive.ui.screens.playerCoverVisualScale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -307,6 +322,14 @@ class MusicPulseAndSheetTest {
         assertEquals(9, options.size)
         assertEquals(9, options.map { it.id }.toSet().size)
         assertEquals(PlayerCoverShapeOption.Auto, PlayerCoverShapeOption.fromId("unknown"))
+        // 新增「圆角矩形」紧挨「跟随歌曲」右侧；旧保存的斜切选项回退到跟随歌曲。
+        assertEquals(PlayerCoverShapeOption.Auto, options[0])
+        assertEquals(PlayerCoverShapeOption.RoundedRect, options[1])
+        assertEquals("圆角矩形", options[1].label)
+        assertTrue(options[1].roundedRect)
+        assertNull(options[1].polygon)
+        assertEquals(PlayerCoverShapeOption.Auto, PlayerCoverShapeOption.fromId("slanted"))
+        assertTrue(options.none { it.id == "slanted" })
 
         val auto = PlayerCoverShapeOption.Auto.resolve("track-7")
         assertSame(ExpressiveShapes.trackCover("track-7"), auto)
@@ -315,16 +338,18 @@ class MusicPulseAndSheetTest {
         assertNotNull(diamond.polygon)
         assertSame(diamond.polygon, diamond.resolve("track-7"))
         val explicitCount = options.count { it.polygon != null }
-        assertEquals(8, explicitCount)
+        assertEquals(7, explicitCount)
     }
 
     @Test
     fun playlistCoverShapeOptionsResolveAutoAndExplicitShapes() {
         val options = PlaylistCoverShapeOption.entries
-        assertEquals(9, options.size)
+        assertEquals(8, options.size)
         assertEquals(options.size, options.map { it.id }.toSet().size)
         assertEquals(PlaylistCoverShapeOption.Auto, PlaylistCoverShapeOption.fromId("unknown"))
         assertEquals(PlaylistCoverShapeOption.Auto, PlaylistCoverShapeOption.fromId(null))
+        assertEquals(PlaylistCoverShapeOption.Auto, PlaylistCoverShapeOption.fromId("slanted"))
+        assertTrue(options.none { it.id == "slanted" })
 
         val auto = PlaylistCoverShapeOption.resolve("local:9001", null)
         assertSame(ExpressiveShapes.playlistCover("local:9001"), auto)
@@ -332,11 +357,133 @@ class MusicPulseAndSheetTest {
 
         val sunny = PlaylistCoverShapeOption.resolve("local:9001", "sunny")
         assertSame(MaterialShapes.Sunny, sunny)
-        assertEquals(8, options.count { it.polygon != null })
+        assertEquals(7, options.count { it.polygon != null })
         assertEquals(
-            PlayerCoverShapeOption.entries.map { it.id }.toSet(),
+            PlayerCoverShapeOption.entries.map { it.id }.toSet() - PlayerCoverShapeOption.RoundedRect.id,
             options.map { it.id }.toSet(),
         )
+    }
+
+    @Test
+    fun plainShapesModeUsesOnlyCircleOrRoundedRectangle() {
+        assertSame(androidx.compose.foundation.shape.CircleShape, ExpressiveShapes.plainShape(circle = true))
+        val rect = ExpressiveShapes.plainShape()
+        assertTrue(rect is AdaptiveRoundedRectShape)
+        assertNotEquals(rect, androidx.compose.foundation.shape.CircleShape)
+        assertNotEquals(rect, ExpressiveShapes.playerCoverRoundedRectShape)
+    }
+
+    @Test
+    fun plainModeContainerCardsUseRoundedRectangleAndRoundedCoverShrinks() {
+        val plain = ExpressiveShapes.container("liked-card", plain = true)
+        assertEquals(RoundedCornerShape(24.dp), plain)
+        assertEquals(plain, ExpressiveShapes.container("profile-entries", plain = true))
+        assertNotEquals(ExpressiveShapes.container("liked-card", plain = false), plain)
+        assertEquals(
+            plain,
+            ExpressiveShapes.container("liked-card", plain = false, forceRounded = true),
+        )
+        assertEquals(
+            plain,
+            ExpressiveShapes.container("profile-card", plain = false, forceRounded = true),
+        )
+        listOf("stats-goal", "stats-hourly", "stat-累计播放", "stats-最常听的歌曲").forEach { key ->
+            assertEquals(plain, ExpressiveShapes.container(key, plain = false, forceRounded = true))
+            assertNotEquals(plain, ExpressiveShapes.container(key, plain = false))
+        }
+        assertTrue(ROUNDED_RECT_COVER_SCALE < 1f)
+        assertEquals(0.84f, ROUNDED_RECT_COVER_SCALE)
+        assertEquals(0.84f, playerCoverVisualScale(roundedRectCover = true, rhythmEffectsEnabled = true))
+        assertEquals(1f, playerCoverVisualScale(roundedRectCover = true, rhythmEffectsEnabled = false))
+        assertEquals(1f, playerCoverVisualScale(roundedRectCover = false, rhythmEffectsEnabled = true))
+    }
+
+    @Test
+    fun roundedCoverPolygonMorphsWithMaterialShapes() {
+        val rounded = ExpressiveShapes.playerCoverRoundedRectPolygon(0.16f)
+        val cookie = MaterialShapes.Cookie7Sided
+        val roundedBounds = rounded.calculateBounds()
+        assertEquals(0f, roundedBounds[0], 0.001f)
+        assertEquals(0f, roundedBounds[1], 0.001f)
+        assertEquals(1f, roundedBounds[2], 0.001f)
+        assertEquals(1f, roundedBounds[3], 0.001f)
+        val cookieBounds = cookie.calculateBounds()
+        assertEquals(0f, cookieBounds[0], 0.05f)
+        assertEquals(0f, cookieBounds[1], 0.05f)
+        assertEquals(1f, cookieBounds[2], 0.05f)
+        assertEquals(1f, cookieBounds[3], 0.05f)
+        val forward = Morph(cookie, rounded).asCubics(0.5f)
+        val backward = Morph(rounded, cookie).asCubics(0.5f)
+        assertTrue(forward.isNotEmpty())
+        assertTrue(backward.isNotEmpty())
+        listOf(forward, backward).forEach { cubics ->
+            val xs = cubics.flatMap { listOf(it.anchor0X, it.anchor1X) }
+            val ys = cubics.flatMap { listOf(it.anchor0Y, it.anchor1Y) }
+            assertTrue("morph must stay around x bounds, got ${xs.minOrNull()}..${xs.maxOrNull()}", xs.min() >= -0.05f)
+            assertTrue("morph must stay around x bounds, got ${xs.minOrNull()}..${xs.maxOrNull()}", xs.max() <= 1.05f)
+            assertTrue("morph must stay around y bounds, got ${ys.minOrNull()}..${ys.maxOrNull()}", ys.min() >= -0.05f)
+            assertTrue("morph must stay around y bounds, got ${ys.minOrNull()}..${ys.maxOrNull()}", ys.max() <= 1.05f)
+        }
+    }
+
+    @Test
+    fun miniPlayerControlGapOnlyWidensInPlainShapesMode() {
+        assertEquals(6.dp, miniPlayerControlGap(tabletScale = true, wideBar = false, plainShapes = false))
+        assertEquals(4.dp, miniPlayerControlGap(tabletScale = false, wideBar = true, plainShapes = false))
+        assertEquals(2.dp, miniPlayerControlGap(tabletScale = false, wideBar = false, plainShapes = false))
+        assertEquals(14.dp, miniPlayerControlGap(tabletScale = true, wideBar = false, plainShapes = true))
+        assertEquals(12.dp, miniPlayerControlGap(tabletScale = false, wideBar = true, plainShapes = true))
+        assertEquals(8.dp, miniPlayerControlGap(tabletScale = false, wideBar = false, plainShapes = true))
+    }
+
+    @Test
+    fun settingsSummariesStayShortAndReadable() {
+        val prefs =
+            UiPreferences(
+                themeMode = ThemeModeUi.System,
+                coverColorMode = CoverColorModeUi.Global,
+                plainShapes = false,
+                motionMode = MotionModeUi.Full,
+                playerRhythmEffects = false,
+                wifiQuality = "hires",
+                mobileQuality = "hires",
+                audioCacheLimitMb = 4096,
+                lyricFont = 28f,
+                showMiniLyrics = false,
+                showTranslation = true,
+            )
+        assertEquals("跟随系统 · 配色全局 · 曲奇", appearanceSettingsSummary(prefs))
+        assertEquals("完整动效 · 仅封面呼吸", motionSettingsSummary(prefs))
+        assertEquals("音质 Hi-Res · 缓存 4 GB", playbackSettingsSummary(prefs))
+        assertEquals("字号大 · 底栏歌词关 · 翻译开", lyricsSettingsSummary(prefs))
+        val splitQuality = prefs.copy(wifiQuality = "lossless", mobileQuality = "exhigh")
+        assertEquals("Wi‑Fi 无损 · 流量 极高", playbackSettingsSummary(splitQuality))
+    }
+
+    @Test
+    fun expressiveSegmentShapeSeparatesListEnds() {
+        assertEquals(RoundedCornerShape(26.dp), expressiveSegmentShape(0, 1))
+        assertNotEquals(expressiveSegmentShape(0, 3), expressiveSegmentShape(2, 3))
+        assertNotEquals(expressiveSegmentShape(0, 3), expressiveSegmentShape(1, 3))
+        assertEquals(RoundedCornerShape(6.dp), expressiveSegmentShape(1, 3))
+    }
+
+    @Test
+    fun slantedShapeIsRemovedFromAllShapePools() {
+        val pools =
+            listOf(
+                ExpressiveShapes.coverPool,
+                ExpressiveShapes.smallCoverPool,
+                ExpressiveShapes.avatarPool,
+                ExpressiveShapes.markerPool,
+                ExpressiveShapes.cardPool,
+                ExpressiveShapes.chipPool,
+                ExpressiveShapes.skipShapePool,
+                ExpressiveShapes.playerCoverPool,
+                ExpressiveShapes.bubblePool,
+            )
+        pools.forEach { pool -> assertFalse("斜切形状不应出现在形状池中", pool.contains(MaterialShapes.Slanted)) }
+        assertNotEquals(MaterialShapes.Slanted, ExpressiveShapes.selectedRowShape)
     }
 
     @Test

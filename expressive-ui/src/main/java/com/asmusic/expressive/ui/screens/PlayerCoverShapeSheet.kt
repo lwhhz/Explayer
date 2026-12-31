@@ -26,7 +26,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -39,13 +38,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.RoundedPolygon
 import com.asmusic.expressive.ui.design.AdaptiveRoundedRectShape
+import com.asmusic.expressive.ui.design.ExpressiveShapes
 import com.asmusic.expressive.ui.design.PlayerCoverShapeOption
 import com.asmusic.expressive.ui.design.PlaylistCoverShapeOption
+import com.asmusic.expressive.ui.design.toExpressiveShape
 
 internal data class CoverShapeItem(
     val id: String,
     val label: String,
     val polygon: RoundedPolygon?,
+    val roundedRect: Boolean = false,
 )
 
 /**
@@ -94,7 +96,12 @@ internal fun CoverShapePickerSheet(
                     rowOptions.forEach { option ->
                         val selected = option.id == currentId
                         val previewPolygon = remember(option, autoPolygon) { option.polygon ?: autoPolygon }
-                        val previewShape = previewPolygon.toShape()
+                        val previewShape =
+                            if (option.roundedRect) {
+                                remember { ExpressiveShapes.playerCoverRoundedRectShape }
+                            } else {
+                                previewPolygon.toExpressiveShape()
+                            }
                         val container =
                             if (selected) {
                                 MaterialTheme.colorScheme.primaryContainer
@@ -186,7 +193,7 @@ internal fun PlayerCoverShapeSheet(
         description = "选择播放页封面的轮廓，节奏波纹会跟着同一形状扩散。",
         options =
             remember {
-                PlayerCoverShapeOption.entries.map { CoverShapeItem(it.id, it.label, it.polygon) }
+                PlayerCoverShapeOption.entries.map { CoverShapeItem(it.id, it.label, it.polygon, it.roundedRect) }
             },
         currentId = currentId,
         autoPolygon = autoPolygon,

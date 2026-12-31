@@ -537,7 +537,11 @@ class NeteaseApi(
         }
         val attempts = mutableListOf<suspend () -> SongStream?>()
         OfficialStreamPolicy.levelsFor(level).forEach { lv ->
-            attempts += suspend { fromJson(get("/song/url/v1?id=$id&level=$lv")) }
+            attempts +=
+                suspend {
+                    val stream = fromJson(get("/song/url/v1?id=$id&level=$lv"))
+                    stream?.takeIf { OfficialStreamPolicy.meetsRequestedQuality(it.level, lv) }
+                }
         }
         attempts += suspend { fromJson(get("/song/url?id=$id")) }
         return OfficialStreamPolicy.orderedSuccess(

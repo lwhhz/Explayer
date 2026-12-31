@@ -62,6 +62,7 @@ import com.asmusic.expressive.ui.components.ShapedPanel
 import com.asmusic.expressive.ui.design.AppSpacing
 import com.asmusic.expressive.ui.design.ExpressiveShapes
 import com.asmusic.expressive.ui.design.WideFormContentMaxWidth
+import com.asmusic.expressive.ui.design.rememberContainerShape
 import com.asmusic.expressive.ui.design.wideCentered
 import com.asmusic.expressive.ui.port.ImportFlowPhaseUi
 import com.asmusic.expressive.ui.port.ImportFlowSpec
@@ -169,7 +170,7 @@ private fun ImportInputStage(
             item(key = "import-input-intro") {
                 ShapedPanel(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.md),
-                    shape = ExpressiveShapes.container("import-input-intro"),
+                    shape = rememberContainerShape("import-input-intro"),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     contentColor = MaterialTheme.colorScheme.onSurface,
                 ) {
@@ -423,7 +424,7 @@ private fun ImportResultSummaryCard(
     val resultSpec = spec.result
     ShapedPanel(
         modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.md),
-        shape = ExpressiveShapes.container("import-result-summary"),
+        shape = rememberContainerShape("import-result-summary"),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
@@ -606,7 +607,7 @@ private fun ImportProgressBody(
 private fun ImportSummaryCard(progress: ImportProgressScreenState) {
     ShapedPanel(
         modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.md),
-        shape = ExpressiveShapes.container("import-summary"),
+        shape = rememberContainerShape("import-summary"),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
@@ -751,7 +752,7 @@ private fun ImportResultCard(
         }
     ShapedPanel(
         modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.md),
-        shape = ExpressiveShapes.container("import-result"),
+        shape = rememberContainerShape("import-result"),
         color = container,
         contentColor = content,
     ) {

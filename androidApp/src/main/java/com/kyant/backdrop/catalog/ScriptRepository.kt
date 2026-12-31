@@ -50,7 +50,7 @@ internal class ScriptRepository(
             }
     }
 
-    /** 导入本地脚本内容（名称只作为缺少 @name 时的兜底）。用户导入默认禁用。 */
+    /** 导入本地脚本内容（名称只作为缺少 @name 时的兜底）。导入后默认启用。 */
     fun importScript(
         state: MusicState,
         name: String,
@@ -102,7 +102,7 @@ internal class ScriptRepository(
         }
     }
 
-    /** 导入内置示例音源并启用；内置 fixture 可信，用户导入的脚本仍默认禁用。 */
+    /** 导入内置示例音源并启用；内置 fixture 可信。 */
     fun loadSample(state: MusicState) {
         val info = importScript(state, "sample-source.js", Fixtures.SAMPLE_SCRIPT) ?: return
         setEnabled(state, info.id, true)
@@ -137,7 +137,7 @@ internal class ScriptRepository(
                     name = info.name,
                     version = info.version,
                     description = info.description,
-                    enabled = false,
+                    enabled = true,
                     content = content,
                     catalogId = catalogId,
                     sourceUrl = sourceUrl,

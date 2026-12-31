@@ -83,6 +83,7 @@ import com.asmusic.expressive.ui.design.ExpressiveShapes
 import com.asmusic.expressive.ui.design.LocalReduceMotion
 import com.asmusic.expressive.ui.design.WideListContentMaxWidth
 import com.asmusic.expressive.ui.design.expressiveBottomContentPadding
+import com.asmusic.expressive.ui.design.rememberContainerShape
 import com.asmusic.expressive.ui.design.toExpressiveShape
 import com.asmusic.expressive.ui.design.wideCentered
 import com.asmusic.expressive.ui.port.SearchUiResult
@@ -264,7 +265,7 @@ fun SearchScreen(controller: AppController) {
                         item(key = "warnings") {
                             ShapedPanel(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.md),
-                                shape = ExpressiveShapes.container("search-warnings"),
+                                shape = rememberContainerShape("search-warnings"),
                                 color = MaterialTheme.colorScheme.secondaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                             ) {

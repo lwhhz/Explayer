@@ -236,6 +236,8 @@ fun <T> ExpressiveSegmentedControl(
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    unselectedContainerColor: Color? = null,
+    unselectedContentColor: Color? = null,
 ) {
     ButtonGroup(
         overflowIndicator = {},
@@ -255,6 +257,8 @@ fun <T> ExpressiveSegmentedControl(
                             onCheckedChange = { checked -> if (checked) onSelect(value) },
                             enabled = enabled,
                             interactionSource = interactionSource,
+                            inactiveContainerColor = unselectedContainerColor,
+                            inactiveContentColor = unselectedContentColor,
                             modifier =
                                 Modifier
                                     .animateWidth(interactionSource, SegmentedSqueezeCompression)
@@ -326,6 +330,8 @@ private fun SegmentedPill(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+    inactiveContainerColor: Color? = null,
+    inactiveContentColor: Color? = null,
 ) {
     // Use ToggleButton directly instead of ButtonGroup.toggleableItem: the latter reserves an icon
     // slot and asymmetric 16/24dp padding, which squeezed longer CJK labels into an off-centre
@@ -340,8 +346,8 @@ private fun SegmentedPill(
             ToggleButtonDefaults.colors(
                 checkedContainerColor = MaterialTheme.colorScheme.primary,
                 checkedContentColor = MaterialTheme.colorScheme.onPrimary,
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                containerColor = inactiveContainerColor ?: MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = inactiveContentColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
             ),
         contentPadding = PaddingValues(horizontal = 4.dp),
         interactionSource = interactionSource,
@@ -393,7 +399,7 @@ fun ExpressivePlayButton(
                 },
             label = "play-shape-morph",
         )
-    val shape = rememberMorphShape(shapeProgress, MaterialShapes.Circle, MaterialShapes.Cookie4Sided)
+    val shape = rememberMorphShape(shapeProgress, MaterialShapes.Circle, MaterialShapes.Cookie4Sided, plainCircle = true)
     Surface(
         onClick = onClick,
         modifier = modifier.size(size).expressivePressScale(interactionSource).semantics { role = Role.Button },
@@ -867,7 +873,7 @@ fun ErrorBlock(
             modifier =
                 Modifier
                     .size(72.dp)
-                    .clip(MaterialShapes.SoftBurst.toShape())
+                    .clip(MaterialShapes.SoftBurst.toExpressiveShape(plainCircle = true))
                     .background(MaterialTheme.colorScheme.errorContainer),
             contentAlignment = Alignment.Center,
         ) {

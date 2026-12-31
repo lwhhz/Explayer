@@ -65,9 +65,11 @@ class AboutUpdateRobolectricTest {
         scrollAndClick("设置")
         waitForText("外观")
         rule.mainClock.autoAdvance = true
+        rule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("关于"))
+        rule.onNodeWithText("关于").performSemanticsAction(SemanticsActions.OnClick)
         rule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("关于 Explayer"))
-        rule.mainClock.autoAdvance = false
         rule.onNodeWithText("关于 Explayer").performSemanticsAction(SemanticsActions.OnClick)
+        rule.mainClock.autoAdvance = false
         waitForText("软件简介")
     }
 

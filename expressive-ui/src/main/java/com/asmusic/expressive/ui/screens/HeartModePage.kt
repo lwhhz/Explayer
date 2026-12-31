@@ -379,7 +379,7 @@ private fun QuickHeroCard(
                     modifier =
                         Modifier
                             .size(48.dp)
-                            .clip(hero.badgeShape.toShape())
+                            .clip(hero.badgeShape.toExpressiveShape(plainCircle = true))
                             .background(MaterialTheme.colorScheme.primary),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -1077,7 +1077,7 @@ private fun HeartHeroArtwork(
                         .align(Alignment.TopEnd)
                         .padding(6.dp)
                         .size(34.dp)
-                        .clip(MaterialShapes.Cookie9Sided.toShape())
+                        .clip(MaterialShapes.Cookie9Sided.toExpressiveShape(plainCircle = true))
                         .background(MaterialTheme.colorScheme.primary),
                 contentAlignment = Alignment.Center,
             ) {
