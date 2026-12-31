@@ -79,13 +79,13 @@ class DefaultSourceBadgeAndPlayerActionsTest {
     fun defaultPlayerActionsHideCommentsForQqAndKugouOnly() {
         val netease = TrackUi(key = "wy:1", title = "歌", artist = "人", platformId = "wy", platformLabel = "网易云音乐")
         assertEquals(
-            listOf("comments", "lyrics", "download"),
+            listOf("comments", "lyrics", "download", "playback-quality"),
             registries.playerActions.visibleActionsFor(PlayerActionContext(track = netease)).map { it.id },
         )
 
         val qq = netease.copy(key = "tx:1", platformId = "tx", platformLabel = "QQ 音乐", sourceLabel = "QQ 音乐")
         val qqActions = registries.playerActions.visibleActionsFor(PlayerActionContext(track = qq))
-        assertEquals(listOf("lyrics", "download"), qqActions.map { it.id })
+        assertEquals(listOf("lyrics", "download", "playback-quality"), qqActions.map { it.id })
         assertFalse(qqActions.any { it.contentDescription == "查看评论" })
         assertTrue(
             registries.playerActions.actionsFor(PlayerActionContext(track = qq)).any { it.id == "comments" && !it.isVisible },
@@ -93,11 +93,16 @@ class DefaultSourceBadgeAndPlayerActionsTest {
 
         val kugou = netease.copy(key = "kg:1", platformId = "kg", platformLabel = "酷狗音乐", sourceLabel = "酷狗音乐")
         assertEquals(
-            listOf("lyrics", "download"),
+            listOf("lyrics", "download", "playback-quality"),
             registries.playerActions.visibleActionsFor(PlayerActionContext(track = kugou)).map { it.id },
         )
 
         val local = netease.copy(key = "local:1", platformId = "local", platformLabel = "本地", isLocal = true)
-        assertTrue(registries.playerActions.visibleActionsFor(PlayerActionContext(track = local)).any { it.id == "comments" })
+        val localActions = registries.playerActions.visibleActionsFor(PlayerActionContext(track = local))
+        assertTrue(localActions.any { it.id == "comments" })
+        assertFalse(localActions.any { it.id == "playback-quality" })
+        val downloaded =
+            registries.playerActions.visibleActionsFor(PlayerActionContext(track = netease, downloaded = true))
+        assertFalse(downloaded.any { it.id == "playback-quality" })
     }
 }

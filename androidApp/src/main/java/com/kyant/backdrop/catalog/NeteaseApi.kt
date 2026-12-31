@@ -523,28 +523,26 @@ class NeteaseApi(
         id: Long,
         level: String,
     ): SongStream? {
-        fun fromJson(
-            j: JSONObject?,
-            fallbackLevel: String,
-        ): SongStream? {
+        fun fromJson(j: JSONObject?): SongStream? {
             val first = j?.optJSONArray("data")?.optJSONObject(0) ?: return null
             val url =
                 first.optString("url", "").takeIf { it.isNotBlank() && it != "null" }
                     ?: return null
             return SongStream(
                 url = OfficialStreamPolicy.normalizeOfficialUrl(url),
-                level = first.optString("level", "").ifBlank { fallbackLevel },
+                // 只使用接口返回的实际档位；缺省时留空，不能用请求档位伪造。
+                level = first.optString("level", "").trim(),
                 bitrate = first.optInt("br", 0),
             )
         }
         val attempts = mutableListOf<suspend () -> SongStream?>()
         OfficialStreamPolicy.levelsFor(level).forEach { lv ->
-            attempts += suspend { fromJson(get("/song/url/v1?id=$id&level=$lv"), lv) }
+            attempts += suspend { fromJson(get("/song/url/v1?id=$id&level=$lv")) }
         }
-        attempts += suspend { fromJson(get("/song/url?id=$id"), "standard") }
-        return OfficialStreamPolicy.firstSuccess(
+        attempts += suspend { fromJson(get("/song/url?id=$id")) }
+        return OfficialStreamPolicy.orderedSuccess(
             budgetMs = OfficialStreamPolicy.TOTAL_BUDGET_MS,
-            staggerMs = OfficialStreamPolicy.ATTEMPT_STAGGER_MS,
+            attemptTimeoutMs = OfficialStreamPolicy.PREFERRED_ATTEMPT_TIMEOUT_MS,
             attempts = attempts,
         )
     }
@@ -553,11 +551,14 @@ class NeteaseApi(
         if (config.cookie.isNullOrBlank()) return null
         val j = get("/user/account") ?: return null
         val p = j.optJSONObject("profile") ?: return null
+        val uid = p.optLong("userId", 0L)
+        val vipBody = if (uid > 0L) runCatching { get("/vip/info?uid=$uid") }.getOrNull() else null
+        val vip = parseNeteaseVipInfo(vipBody) ?: (p.optInt("vipType", 0) > 0)
         return UserProfile(
             userId = p.optLong("userId", 0L),
             nickname = p.optString("nickname", "网易云用户"),
             avatarUrl = p.optString("avatarUrl", "").takeIf { it.isNotBlank() },
-            vip = p.optInt("vipType", 0) > 0,
+            vip = vip,
         )
     }
 

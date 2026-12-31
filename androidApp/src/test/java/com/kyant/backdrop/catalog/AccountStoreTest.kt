@@ -42,12 +42,14 @@ class AccountStoreTest {
                     userId = "30003",
                     nickname = "云村",
                     avatarUrl = "https://n.example/a.jpg",
+                    vip = true,
                     lastLoginAt = 333L,
                 ),
             )
 
         store.save(state)
         assertTrue(raw.contains("\"p\":\"tx\""))
+        assertTrue(raw.contains("\"v\":true"))
         assertFalse(raw.contains("token="))
 
         val restored = MusicState()
@@ -60,6 +62,7 @@ class AccountStoreTest {
         assertEquals("https://q.example/a.jpg", qq.avatarUrl)
         assertEquals(111L, qq.lastLoginAt)
         assertFalse(qq.participateInSearch)
+        assertFalse(qq.vip)
         assertTrue(qq.loggedIn)
 
         val kugou = restored.accountOf(MusicPlatform.Kugou)!!
@@ -72,6 +75,8 @@ class AccountStoreTest {
         assertTrue(restored.loggedIn)
         assertEquals("云村", restored.nickname)
         assertEquals("https://n.example/a.jpg", restored.avatarUrl)
+        assertTrue(restored.vip)
+        assertTrue(restored.accountOf(MusicPlatform.Netease)!!.vip)
         assertEquals(
             listOf(MusicPlatform.QQMusic, MusicPlatform.Kugou, MusicPlatform.Netease),
             restored.loggedInPlatforms,

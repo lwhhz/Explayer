@@ -12,6 +12,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Link
@@ -269,6 +270,17 @@ private fun ExpressiveRegistries.registerDefaultPlayerActions(controller: AppCon
                     priority = 20,
                     onClick = { controller.requestDownload(listOf(track)) },
                     contentDescription = "下载歌曲",
+                ),
+            )
+            add(
+                PlayerActionSpec(
+                    id = "playback-quality",
+                    icon = Icons.Rounded.HighQuality,
+                    label = "音质",
+                    priority = 15,
+                    isVisible = !track.isLocal && !context.downloaded,
+                    onClick = context.onOpenQualitySelector,
+                    contentDescription = "选择在线播放音质",
                 ),
             )
         }

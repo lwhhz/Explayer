@@ -239,8 +239,10 @@ private fun PlayerScreenContent(
     var shapePickerOpen by remember(track.key) { mutableStateOf(false) }
     var commentsOpen by remember(track.key) { mutableStateOf(false) }
     var audioInfoOpen by remember { mutableStateOf(false) }
+    var playbackQualityOpen by remember(track.key) { mutableStateOf(false) }
     val reduceMotion = LocalReduceMotion.current
-    val overlayBlocksPlayerBack = lyricsOpen || state.queueExpanded || commentsOpen || shapePickerOpen
+    val overlayBlocksPlayerBack =
+        lyricsOpen || state.queueExpanded || commentsOpen || shapePickerOpen || playbackQualityOpen
     // Report the exit intention before the navigation state flips so top-level overlays can react
     // at the exact moment the collapse arrow is triggered.
     val requestPlayerCollapse: () -> Unit = {
@@ -414,6 +416,7 @@ private fun PlayerScreenContent(
                 lyricsMessage = lyricsValue?.message,
                 onOpenComments = openComments,
                 onOpenLyrics = openLyrics,
+                onOpenQualitySelector = { playbackQualityOpen = true },
             ),
         )
 
@@ -637,6 +640,18 @@ private fun PlayerScreenContent(
                     trackKey = track.key,
                     audioInfo = audioInfo,
                     onDismiss = { audioInfoOpen = false },
+                )
+            }
+            if (playbackQualityOpen) {
+                PlaybackQualitySheet(
+                    track = track,
+                    currentLevel = player.currentQualityLevel ?: prefs.wifiQuality,
+                    loadOptions = { controller.ports.player.playbackQualities(track) },
+                    onSelect = { option ->
+                        playbackQualityOpen = false
+                        controller.setPlaybackQuality(option.level, option.label)
+                    },
+                    onDismiss = { playbackQualityOpen = false },
                 )
             }
         }

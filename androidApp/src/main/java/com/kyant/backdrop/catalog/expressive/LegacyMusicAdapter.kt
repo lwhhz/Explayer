@@ -757,7 +757,6 @@ class LegacyMusicAdapter(
             }
         emitAudioInfo(
             track = currentTrack,
-            song = song,
             localTag = cachedTag,
             runtimeFormat = runtimeFormat,
             pcmFormat = pcmFormat,
@@ -781,7 +780,6 @@ class LegacyMusicAdapter(
                     val latestPlayer = MusicRuntime.playerOrNull()
                     emitAudioInfo(
                         track = sessionFlow.value.current ?: currentTrack,
-                        song = song,
                         localTag = tag,
                         runtimeFormat = latestPlayer?.currentRuntimeFormat()?.toAudioFormatUi() ?: runtimeFormat,
                         pcmFormat = latestPlayer?.audioAnalyzer?.pcmFormat()?.toAudioFormatUi() ?: pcmFormat,
@@ -801,7 +799,6 @@ class LegacyMusicAdapter(
 
     private fun emitAudioInfo(
         track: TrackUi,
-        song: Song,
         localTag: com.kyant.backdrop.catalog.tags.LocalTagData?,
         runtimeFormat: AudioFormatUi?,
         pcmFormat: AudioFormatUi?,
@@ -829,7 +826,6 @@ class LegacyMusicAdapter(
                 local = localFormat,
                 runtime = runtimeFormat,
                 pcm = pcmFormat,
-                fallbackBitrateKbps = song.bitrateKbps.coerceAtLeast(0),
             )
         audioInfoFlow.value =
             AudioInfoMapper.map(
@@ -1158,6 +1154,20 @@ class LegacyMusicAdapter(
             }
 
             override fun setPlaybackQuality(level: String?) = bridge.setPlaybackQuality(level)
+
+            override suspend fun playbackQualities(track: TrackUi): List<DownloadQualityUi> {
+                val song = songOf(track) ?: return emptyList()
+                if (song.platform == MusicPlatform.Local) return emptyList()
+                val qualities =
+                    if (song.platform == MusicPlatform.Netease) {
+                        safe(emptyList()) {
+                            bridge.songQualities(song.sourceId.toLongOrNull() ?: song.id)
+                        }
+                    } else {
+                        emptyList()
+                    }
+                return buildPlaybackQualities(qualities)
+            }
 
             override fun enterHeartMode(): HeartModeEntryUi =
                 when (bridge.enterHeartMode()) {
@@ -2539,6 +2549,7 @@ class LegacyMusicAdapter(
                     current = state.currentSong,
                     playing = state.playing,
                     quality = state.currentQuality,
+                    qualityOverride = state.qualityOverride,
                     queue = state.playQueue.toList(),
                     queueIndex = state.queueIndex,
                     playMode = state.playMode,
@@ -2546,6 +2557,7 @@ class LegacyMusicAdapter(
                     loggedIn = state.loggedIn,
                     nickname = state.nickname,
                     avatarUrl = state.avatarUrl,
+                    vip = state.vip,
                     accounts = state.accounts.toList(),
                     downloadedKeys = state.downloadedSongKeys.toSet(),
                     motionReduced = state.motionReduced,
@@ -2587,6 +2599,7 @@ class LegacyMusicAdapter(
                             loggedIn = account.loggedIn,
                             nickname = account.nickname,
                             avatarUrl = account.avatarUrl,
+                            vip = account.vip,
                         )
                     }
 
@@ -2597,6 +2610,7 @@ class LegacyMusicAdapter(
                             loggedIn = true,
                             nickname = snapshot.nickname,
                             avatarUrl = snapshot.avatarUrl,
+                            vip = snapshot.vip,
                         )
                     }
 
@@ -2620,6 +2634,7 @@ class LegacyMusicAdapter(
                 downloadedKeys = snapshot.downloadedKeys,
                 motionReduced = snapshot.motionReduced,
                 heartMode = snapshot.heartMode,
+                currentQualityLevel = snapshot.quality?.level ?: snapshot.qualityOverride,
             )
         refreshAudioInfo(
             song = currentSong,
@@ -2659,6 +2674,7 @@ class LegacyMusicAdapter(
         val current: Song?,
         val playing: Boolean,
         val quality: SongQuality?,
+        val qualityOverride: String?,
         val queue: List<Song>,
         val queueIndex: Int,
         val playMode: PlayMode,
@@ -2666,6 +2682,7 @@ class LegacyMusicAdapter(
         val loggedIn: Boolean,
         val nickname: String?,
         val avatarUrl: String?,
+        val vip: Boolean,
         val accounts: List<com.kyant.backdrop.catalog.appstore.music.PlatformAccount>,
         val downloadedKeys: Set<String>,
         val motionReduced: Boolean,

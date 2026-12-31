@@ -80,6 +80,12 @@ data class TrackUi(
         }
 }
 
+/**
+ * 账号卡是否展示网易云 VIP 标签：只对已登录的网易云账号生效，平台 id 与
+ * MusicPlatform.Netease.id 一致为 "wy"。
+ */
+fun AccountUi.showsNeteaseVip(): Boolean = loggedIn && platformId == "wy" && vip
+
 /** 开启心动模式后的入口提示种类：从喜欢歌单当前位置进入、从头进入，或未登录不可用。 */
 enum class HeartModeEntryUi { FromLiked, FromStart, Unavailable }
 
@@ -117,6 +123,18 @@ fun defaultDownloadQualities(durationMs: Long = 0L): List<DownloadQualityUi> {
         )
     }
 }
+
+/**
+ * Fallback playable tiers used when a song's real availability cannot be queried (other
+ * platforms or offline). Levels match the AudioQuality protocol levels.
+ */
+fun defaultPlaybackQualities(): List<DownloadQualityUi> =
+    listOf(
+        DownloadQualityUi(level = "hires", label = "Hi-Res", shortLabel = "HR", detail = "高解析音源"),
+        DownloadQualityUi(level = "lossless", label = "无损", shortLabel = "SQ", detail = "无损音质"),
+        DownloadQualityUi(level = "exhigh", label = "极高", shortLabel = "320K", detail = "320 kbps"),
+        DownloadQualityUi(level = "standard", label = "标准", shortLabel = "128K", detail = "128 kbps"),
+    )
 
 private fun estimatedSizeText(
     durationMs: Long,
@@ -340,6 +358,7 @@ data class AccountUi(
     val loggedIn: Boolean = false,
     val nickname: String? = null,
     val avatarUrl: String? = null,
+    val vip: Boolean = false,
 )
 
 @Immutable
@@ -357,6 +376,8 @@ data class PlayerUiState(
     val downloadedKeys: Set<String> = emptySet(),
     val motionReduced: Boolean = false,
     val heartMode: Boolean = false,
+    /** 当前在线播放实际命中的档位；未知时回落到上次手动选择档位，供播放音质选择器高亮。 */
+    val currentQualityLevel: String? = null,
 )
 
 @Immutable
@@ -577,6 +598,13 @@ interface PlayerPort {
     ): Boolean
 
     fun setPlaybackQuality(level: String?)
+
+    /**
+     * Real per-song online playback tiers. Netease songs return the song's actual ladder
+     * with account permission flags; other online platforms return the default tiers.
+     * Local songs return an empty list.
+     */
+    suspend fun playbackQualities(track: TrackUi): List<DownloadQualityUi> = defaultPlaybackQualities()
 
     fun enterHeartMode(): HeartModeEntryUi
 

@@ -46,6 +46,7 @@ import com.asmusic.expressive.ui.components.DetailTopBar
 import com.asmusic.expressive.ui.components.ErrorBlock
 import com.asmusic.expressive.ui.components.LoadingBlock
 import com.asmusic.expressive.ui.components.ShapedPanel
+import com.asmusic.expressive.ui.components.VipTag
 import com.asmusic.expressive.ui.design.AppSpacing
 import com.asmusic.expressive.ui.design.ExpressiveShapes
 import com.asmusic.expressive.ui.design.WideFormContentMaxWidth
@@ -57,6 +58,7 @@ import com.asmusic.expressive.ui.port.AccountsPort
 import com.asmusic.expressive.ui.port.QrPollUi
 import com.asmusic.expressive.ui.port.QrStartUi
 import com.asmusic.expressive.ui.port.QrStateUi
+import com.asmusic.expressive.ui.port.showsNeteaseVip
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -173,12 +175,22 @@ private fun AccountCard(
             Column(Modifier.weight(1f)) {
                 Text(account.label, style = MaterialTheme.typography.titleMediumEmphasized)
                 Spacer(Modifier.height(2.dp))
-                Text(
-                    if (account.loggedIn) (account.nickname ?: "已登录") else "未登录 · 扫码登录",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (account.loggedIn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        if (account.loggedIn) (account.nickname ?: "已登录") else "未登录 · 扫码登录",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (account.loggedIn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (account.showsNeteaseVip()) {
+                        Spacer(Modifier.width(6.dp))
+                        VipTag()
+                    }
+                }
             }
             Spacer(Modifier.width(8.dp))
             if (account.loggedIn) {

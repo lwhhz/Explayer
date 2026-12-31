@@ -82,13 +82,12 @@ object AudioFormatFormatter {
         }
 }
 
-/** 字段级优先级：本地标签（TagLib） > 播放器运行时格式（ExoPlayer） > 解码 PCM 输出 > 列表兜底码率。 */
+/** 字段级优先级：本地标签（TagLib） > 播放器运行时格式（ExoPlayer） > 解码 PCM 输出；不用列表默认码率伪造。 */
 object AudioFormatMergePolicy {
     fun merge(
         local: AudioFormatUi?,
         runtime: AudioFormatUi?,
         pcm: AudioFormatUi?,
-        fallbackBitrateKbps: Int = 0,
     ): AudioFormatUi {
         fun pickInt(field: (AudioFormatUi) -> Int): Int = listOfNotNull(local, runtime, pcm).map(field).firstOrNull { it > 0 } ?: 0
         val codec =
@@ -99,10 +98,7 @@ object AudioFormatMergePolicy {
         return AudioFormatUi(
             sampleRateHz = pickInt { it.sampleRateHz },
             bitDepth = pickInt { it.bitDepth },
-            bitrateKbps =
-                listOfNotNull(local, runtime).map { it.bitrateKbps }.firstOrNull { it > 0 }
-                    ?: fallbackBitrateKbps.takeIf { it > 0 }
-                    ?: 0,
+            bitrateKbps = listOfNotNull(local, runtime).map { it.bitrateKbps }.firstOrNull { it > 0 } ?: 0,
             codec = if (codec.isBlank()) "" else AudioFormatFormatter.normalizeCodec(codec),
             channels = pickInt { it.channels },
         )

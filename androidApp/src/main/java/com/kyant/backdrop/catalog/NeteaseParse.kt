@@ -167,6 +167,12 @@ internal fun parseSongQualities(
         } else {
             0
         }
+    val declaredRank =
+        if (maxLevel.isNotBlank() && maxLevel != "none") {
+            AudioQuality.from(maxLevel).rank
+        } else {
+            0
+        }
     val defs =
         listOf(
             "l" to AudioQuality.Standard,
@@ -175,47 +181,10 @@ internal fun parseSongQualities(
             "sq" to AudioQuality.Lossless,
             "hr" to AudioQuality.Hires,
         )
-    val objectRank =
-        defs
-            .mapNotNull { (key, quality) ->
-                val q = song?.optJSONObject(key) ?: return@mapNotNull null
-                if (q.optInt("br", 0) > 0 || q.optLong("size", 0L) > 0L) quality.rank else null
-            }.maxOrNull() ?: 0
-    val declaredRank =
-        if (maxLevel.isNotBlank() && maxLevel != "none") {
-            AudioQuality.from(maxLevel).rank
-        } else {
-            0
-        }
-    val songMaxRank = maxOf(declaredRank, objectRank, playRank)
-
-    if (songMaxRank > 0 && (declaredRank > 0 || playRank > 0)) {
-        return AudioQuality.entries
-            .filter { it.rank <= songMaxRank }
-            .map { quality ->
-                val key =
-                    when (quality) {
-                        AudioQuality.Standard -> "l"
-                        AudioQuality.Higher -> "m"
-                        AudioQuality.Exhigh -> "h"
-                        AudioQuality.Lossless -> "sq"
-                        AudioQuality.Hires -> "hr"
-                        else -> null
-                    }
-                val obj = key?.let { song?.optJSONObject(it) }
-                val br = obj?.optInt("br", 0) ?: 0
-                val size = obj?.optLong("size", 0L) ?: 0L
-                SongQuality(
-                    quality = quality,
-                    bitrate = br,
-                    sizeBytes = size,
-                    playable = playRank <= 0 || quality.rank <= playRank,
-                )
-            }
-    }
-
-    return defs
-        .mapNotNull { (key, quality) ->
+    // 标准/极高/无损/Hi-Res 必须由歌曲自身对应音源块决定；不能因为账号上限是
+    // jymaster 就给一首只有无损的歌伪造 Hi-Res 选项（真机请求会被降级为 lossless）。
+    val fromBlocks =
+        defs.mapNotNull { (key, quality) ->
             val q = song?.optJSONObject(key) ?: return@mapNotNull null
             val br = q.optInt("br", 0)
             val size = q.optLong("size", 0L)
@@ -231,7 +200,63 @@ internal fun parseSongQualities(
                         else -> br <= maxBr
                     },
             )
-        }.sortedBy { it.rank }
+        }
+    // 超清母带 / 沉浸环绕声 / 高清环绕声是网易云账号档位提供的增强音源，
+    // 即使歌曲没有独立 hr 块，jymaster 等档位仍可由官方接口返回（真机已验证）。
+    val effectCeiling = maxOf(declaredRank, playRank)
+    val effects =
+        listOf(AudioQuality.Jyeffect, AudioQuality.Sky, AudioQuality.Jymaster)
+            .filter { it.rank <= effectCeiling }
+            .map { quality ->
+                SongQuality(
+                    quality = quality,
+                    bitrate = 0,
+                    sizeBytes = 0L,
+                    playable = playRank <= 0 || quality.rank <= playRank,
+                )
+            }
+    val combined = (fromBlocks + effects).sortedBy { it.rank }
+    if (combined.isNotEmpty()) return combined
+    return emptyList()
+}
+
+/**
+ * 解析网易云 VIP 信息接口（/api/music-vip-membership/client/vip/info）的返回。
+ *
+ * 返回 null 表示响应不可用（网络失败 / 非 200 / 没有任何会员字段），
+ * 调用方应回落到账号资料里的 vipType，而不是把未知状态写成非 VIP。
+ */
+internal fun parseNeteaseVipInfo(
+    body: JSONObject?,
+    nowMs: Long = System.currentTimeMillis(),
+): Boolean? {
+    if (body == null) return null
+    if (body.has("code") && body.optInt("code", 0) != 200) return null
+    val data = body.optJSONObject("data") ?: body
+    val expires =
+        (
+            listOf("expireTime", "vipExpireTime", "redVipExpireTime")
+                .map { data.optLong(it, 0L) } +
+                listOf("musicPackage", "associator")
+                    .mapNotNull { data.optJSONObject(it)?.optLong("expireTime", 0L) }
+        ).filter { it > 0L }
+    if (expires.isNotEmpty() && expires.all { it <= nowMs }) return false
+    val signals = ArrayList<Boolean>()
+    if (data.has("vipType")) signals += data.optInt("vipType", 0) > 0
+    if (data.has("redVipLevel")) signals += data.optInt("redVipLevel", 0) > 0
+    if (data.has("isVip")) signals += data.optBoolean("isVip", false)
+    if (data.has("vip")) signals += data.optBoolean("vip", false)
+    if (expires.any { it > nowMs }) signals += true
+    data.optJSONObject("musicPackage")?.let { pkg ->
+        if (pkg.has("vipLevel")) signals += pkg.optInt("vipLevel", 0) > 0
+        if (pkg.has("vipCode")) signals += pkg.optInt("vipCode", 0) > 0
+    }
+    data.optJSONObject("associator")?.let { assoc ->
+        if (assoc.has("rights")) signals += assoc.optBoolean("rights", false)
+        if (assoc.has("vipLevel")) signals += assoc.optInt("vipLevel", 0) > 0
+        if (assoc.has("vipCode")) signals += assoc.optInt("vipCode", 0) > 0
+    }
+    return if (signals.isEmpty()) null else signals.any { it }
 }
 
 /** Parse one Netease comment item, keeping reply and like metadata for the comment sheet. */

@@ -16,6 +16,7 @@ class PlayerActionContext(
     val lyricsMessage: String? = null,
     val onOpenComments: () -> Unit = {},
     val onOpenLyrics: () -> Unit = {},
+    val onOpenQualitySelector: () -> Unit = {},
 )
 
 /**

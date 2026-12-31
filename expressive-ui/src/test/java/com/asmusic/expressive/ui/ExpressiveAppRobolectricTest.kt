@@ -1616,6 +1616,26 @@ class ExpressiveAppRobolectricTest {
     }
 
     @Test
+    fun playerQualityActionOpensSelectorAndRequestsPickedLevel() {
+        val seed = FakeMusicState()
+        mount(fakePorts(seed))
+        waitForText("每日精选")
+        rule.onNodeWithText("播放 6 首").performClick()
+        waitForDescription("暂停")
+        rule.onNodeWithContentDescription("迷你播放器").performClick()
+        waitForText("正在播放")
+
+        rule.onNodeWithContentDescription("选择在线播放音质").performSemanticsAction(SemanticsActions.OnClick)
+        waitForText("在线播放音质")
+        waitForText("Hi-Res")
+        waitForText("无损")
+        rule.onNodeWithText("无损").performSemanticsAction(SemanticsActions.OnClick)
+        rule.runOnIdle {
+            assertEquals(listOf("lossless"), seed.playbackQualityRequests)
+        }
+    }
+
+    @Test
     fun defaultUiPreferencesMatchReleaseDefaults() {
         val prefs = UiPreferences()
         assertFalse(prefs.dynamicColor)

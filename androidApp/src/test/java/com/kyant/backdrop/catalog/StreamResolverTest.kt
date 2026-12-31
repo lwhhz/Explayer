@@ -9,7 +9,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** 取流编排：QQ/酷狗仅走已启用 JS 音源且绝不请求官方，网易云脚本优先+官方兜底，缓存保留实际档位。 */
+/** 取流编排：QQ/酷狗仅走已启用 JS 音源且绝不请求官方；网易云官方优先、低档位不抢跑、脚本兜底不伪造档位。 */
 class StreamResolverTest {
     private fun song(
         platform: MusicPlatform,
@@ -32,7 +32,7 @@ class StreamResolverTest {
     }
 
     @Test
-    fun qqUsesContractScriptsAndCachesEffectiveLevelWithoutOfficialRequests() =
+    fun qqUsesContractScriptsAndCachesUnknownLevelWithoutOfficialRequests() =
         runBlocking {
             val cache = HashMap<String, CachedStream>()
             val counters = Counters()
@@ -59,7 +59,7 @@ class StreamResolverTest {
                 )
             val first = resolver.resolveOutcome(song(MusicPlatform.QQMusic, extra = "media1"), "exhigh")
             assertEquals("https://js.example/q.mp3", first.stream?.url)
-            assertEquals("exhigh", first.stream?.effectiveLevel)
+            assertEquals("", first.stream?.effectiveLevel)
             assertEquals(1, counters.scriptCalls)
             assertEquals(0, counters.officialCalls)
             val query = seenJson!!
@@ -70,10 +70,10 @@ class StreamResolverTest {
             assertEquals("", query.getString("albumAudioId"))
             val cached = cache["1:exhigh"]
             assertNotNull(cached)
-            assertEquals("exhigh", cached?.effectiveLevel)
-            // 缓存命中必须保留实际生效档位，且不重新取流。
+            assertEquals("", cached?.effectiveLevel)
+            // 缓存命中必须保留实际（未知）档位，不能用请求档位伪造。
             val second = resolver.resolveOutcome(song(MusicPlatform.QQMusic), "exhigh")
-            assertEquals("exhigh", second.stream?.effectiveLevel)
+            assertEquals("", second.stream?.effectiveLevel)
             assertEquals(1, counters.scriptCalls)
             // 超过 10 分钟有效期后必须重新取流。
             now += StreamResolver.CACHE_TTL_MS + 1
@@ -108,7 +108,7 @@ class StreamResolverTest {
                 )
             val outcome = resolver.resolveOutcome(song(MusicPlatform.Kugou, sourceId = "HASH", extra = "107"), "lossless")
             assertEquals("https://js.example/kg.mp3", outcome.stream?.url)
-            assertEquals("lossless", outcome.stream?.effectiveLevel)
+            assertEquals("", outcome.stream?.effectiveLevel)
             assertEquals(1, counters.scriptCalls)
             assertEquals(0, counters.officialCalls)
             val query = seenJson!!
@@ -177,7 +177,63 @@ class StreamResolverTest {
         }
 
     @Test
-    fun neteaseScriptsWinWhenAvailable() =
+    fun neteaseOfficialHiResIsPreferredOverScripts() =
+        runBlocking {
+            val counters = Counters()
+            val resolver =
+                StreamResolver(
+                    scope = this,
+                    cachedUrl = { null },
+                    putCachedUrl = { _, _ -> },
+                    isPlayable = { true },
+                    hasEnabledScripts = { true },
+                    candidatesFor = { _, _ ->
+                        counters.scriptCalls++
+                        listOf("https://js.example/lower.mp3")
+                    },
+                    firstPlayable = { candidates, _ -> candidates.firstOrNull() },
+                    officialUrl = { _, quality ->
+                        counters.officialCalls++
+                        assertEquals("hires", quality)
+                        ResolvedStream("https://official.example/hires.flac", "hires")
+                    },
+                )
+            val outcome = resolver.resolveOutcome(song(MusicPlatform.Netease, sourceId = "123"), "hires")
+            assertEquals("https://official.example/hires.flac", outcome.stream?.url)
+            assertEquals("hires", outcome.stream?.effectiveLevel)
+            assertEquals(1, counters.officialCalls)
+            assertEquals(0, counters.scriptCalls)
+        }
+
+    @Test
+    fun neteaseOfficialHiResIsUsedEvenWhenCdnProbeHangs() =
+        runBlocking {
+            val resolver =
+                StreamResolver(
+                    scope = this,
+                    cachedUrl = { null },
+                    putCachedUrl = { _, _ -> },
+                    isPlayable = {
+                        kotlinx.coroutines.delay(5_000)
+                        true
+                    },
+                    hasEnabledScripts = { false },
+                    candidatesFor = { _, _ -> emptyList() },
+                    firstPlayable = { _, _ -> null },
+                    officialUrl = { _, _ ->
+                        ResolvedStream("https://official.example/hires.flac", "hires")
+                    },
+                )
+            val started = System.currentTimeMillis()
+            val outcome = resolver.resolveOutcome(song(MusicPlatform.Netease, sourceId = "123"), "hires")
+            val elapsed = System.currentTimeMillis() - started
+            assertEquals("https://official.example/hires.flac", outcome.stream?.url)
+            assertEquals("hires", outcome.stream?.effectiveLevel)
+            org.junit.Assert.assertTrue("CDN probe timeout should not block playback: ${elapsed}ms", elapsed < 2_000)
+        }
+
+    @Test
+    fun neteaseFallsBackToScriptWithUnknownLevelWhenOfficialReturnsLowerLevel() =
         runBlocking {
             val counters = Counters()
             val resolver =
@@ -194,14 +250,35 @@ class StreamResolverTest {
                     firstPlayable = { candidates, _ -> candidates.firstOrNull() },
                     officialUrl = { _, _ ->
                         counters.officialCalls++
-                        ResolvedStream("https://official.example/n.mp3", "lossless")
+                        ResolvedStream("https://official.example/lossless.flac", "lossless")
                     },
                 )
-            val outcome = resolver.resolveOutcome(song(MusicPlatform.Netease, sourceId = "123"), "lossless")
+            val outcome = resolver.resolveOutcome(song(MusicPlatform.Netease, sourceId = "123"), "hires")
             assertEquals("https://js.example/n.mp3", outcome.stream?.url)
-            assertEquals("lossless", outcome.stream?.effectiveLevel)
+            assertEquals("", outcome.stream?.effectiveLevel)
+            assertEquals(1, counters.officialCalls)
             assertEquals(1, counters.scriptCalls)
-            assertEquals(0, counters.officialCalls)
+        }
+
+    @Test
+    fun neteaseKeepsOfficialActualLevelWhenScriptsUnavailableEvenIfLowerThanRequested() =
+        runBlocking {
+            val resolver =
+                StreamResolver(
+                    scope = this,
+                    cachedUrl = { null },
+                    putCachedUrl = { _, _ -> },
+                    isPlayable = { true },
+                    hasEnabledScripts = { false },
+                    candidatesFor = { _, _ -> emptyList() },
+                    firstPlayable = { _, _ -> null },
+                    officialUrl = { _, _ ->
+                        ResolvedStream("https://official.example/lossless.flac", "lossless")
+                    },
+                )
+            val outcome = resolver.resolveOutcome(song(MusicPlatform.Netease, sourceId = "123"), "hires")
+            assertEquals("https://official.example/lossless.flac", outcome.stream?.url)
+            assertEquals("lossless", outcome.stream?.effectiveLevel)
         }
 
     @Test

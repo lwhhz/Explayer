@@ -44,6 +44,7 @@ internal class NeteaseAccountSession(
                 userId = profile?.userId?.toString().orEmpty(),
                 nickname = profile?.nickname ?: DEFAULT_NICKNAME,
                 avatarUrl = profile?.avatarUrl,
+                vip = profile?.vip == true,
                 lastLoginAt = now(),
             ),
         )

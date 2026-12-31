@@ -100,6 +100,63 @@ class OfficialStreamPolicyTest {
         }
 
     @Test
+    fun orderedSuccessDoesNotLetFastLowerAttemptPreemptPreferredAttempt() =
+        runBlocking {
+            val attempts: List<suspend () -> String?> =
+                listOf(
+                    suspend {
+                        delay(80)
+                        "preferred"
+                    },
+                    suspend {
+                        delay(10)
+                        "lower"
+                    },
+                )
+            val result =
+                OfficialStreamPolicy.orderedSuccess(
+                    budgetMs = 1_000,
+                    attemptTimeoutMs = 300,
+                    attempts = attempts,
+                )
+            assertEquals("preferred", result)
+        }
+
+    @Test
+    fun orderedSuccessWalksToNextAttemptAfterTimeoutOrFailure() =
+        runBlocking {
+            val attempts: List<suspend () -> String?> =
+                listOf(
+                    suspend {
+                        delay(500)
+                        "too-slow"
+                    },
+                    suspend { null },
+                    suspend { "fallback" },
+                )
+            val result =
+                OfficialStreamPolicy.orderedSuccess(
+                    budgetMs = 1_000,
+                    attemptTimeoutMs = 80,
+                    attempts = attempts,
+                )
+            assertEquals("fallback", result)
+            assertNull(
+                OfficialStreamPolicy.orderedSuccess(
+                    budgetMs = 100,
+                    attemptTimeoutMs = 60,
+                    attempts =
+                        listOf(
+                            suspend {
+                                delay(500)
+                                "late"
+                            },
+                        ),
+                ),
+            )
+        }
+
+    @Test
     fun officialUrlUpgradesHttpToHttpsWithoutChangingOtherUrls() {
         assertEquals(
             "https://m801.music.126.net/a.mp3?x=1",

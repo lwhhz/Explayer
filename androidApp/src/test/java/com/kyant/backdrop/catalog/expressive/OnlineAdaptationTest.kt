@@ -165,6 +165,34 @@ class OnlineAdaptationTest {
         assertTrue(options.first().detail.contains("MB"))
     }
 
+    @Test
+    fun buildPlaybackQualitiesKeepsRealLadderAndMembershipLocksWithoutFileSize() {
+        val qualities =
+            listOf(
+                SongQuality(AudioQuality.Standard, bitrate = 128_000, sizeBytes = 3_400_000, playable = true),
+                SongQuality(AudioQuality.Higher, bitrate = 192_000, sizeBytes = 5_000_000, playable = true),
+                SongQuality(AudioQuality.Exhigh, bitrate = 320_000, sizeBytes = 8_500_000, playable = true),
+                SongQuality(AudioQuality.Lossless, bitrate = 999_000, sizeBytes = 26_000_000, playable = false),
+                SongQuality(AudioQuality.Hires, bitrate = 1_800_000, sizeBytes = 48_000_000, playable = false),
+            )
+        val options = buildPlaybackQualities(qualities)
+        assertEquals(listOf("hires", "lossless", "exhigh", "standard"), options.map { it.level })
+        assertFalse(options[0].available)
+        assertFalse(options[1].available)
+        assertTrue(options[0].detail.contains("需要会员"))
+        assertTrue(options[0].detail.contains("1800 kbps"))
+        assertFalse(options[0].detail.contains("MB"))
+        assertTrue(options[2].detail.contains("320 kbps"))
+        assertTrue(options[2].available)
+    }
+
+    @Test
+    fun buildPlaybackQualitiesFallsBackToDefaultOnlineTiers() {
+        val options = buildPlaybackQualities(emptyList())
+        assertEquals(listOf("hires", "lossless", "exhigh", "standard"), options.map { it.level })
+        assertTrue(options.all { it.available })
+    }
+
     private fun song(
         id: Long,
         name: String,

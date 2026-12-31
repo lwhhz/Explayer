@@ -36,7 +36,7 @@ internal class PlaybackQualitySwitcher(
     private val currentPositionMs: () -> Long,
     private val isPlaying: () -> Boolean,
     private val playUrl: (song: Song, url: String, quality: String, autoPlay: Boolean, startPositionMs: Long) -> Unit,
-    private val applyResult: (qualityOverride: String?, quality: SongQuality, positionMs: Long, playing: Boolean) -> Unit,
+    private val applyResult: (qualityOverride: String?, quality: SongQuality?, positionMs: Long, playing: Boolean) -> Unit,
     private val writeSnapshot: () -> Unit,
     private val toast: (String) -> Unit,
     private val failureMessage: (MusicPlatform, StreamFailureReason?) -> String,
@@ -77,10 +77,13 @@ internal class PlaybackQualitySwitcher(
                 val wasPlaying = isPlaying()
                 // Prepare the replacement stream at the same position and keep the
                 // old paused/playing state; a paused switch must not reset progress.
-                playUrl(song, stream.url, requestedQuality, wasPlaying, position)
+                // 缓存键与播放参数使用服务端实际返回的档位，避免请求档位和实际流不一致。
+                val playbackQuality =
+                    AudioQuality.fromOrNull(stream.effectiveLevel)?.level ?: requestedQuality
+                playUrl(song, stream.url, playbackQuality, wasPlaying, position)
                 applyResult(
                     level,
-                    SongQuality(AudioQuality.from(stream.effectiveLevel)),
+                    AudioQuality.fromOrNull(stream.effectiveLevel)?.let { SongQuality(it) },
                     position,
                     wasPlaying,
                 )

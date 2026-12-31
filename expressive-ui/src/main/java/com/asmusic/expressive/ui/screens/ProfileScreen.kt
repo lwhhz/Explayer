@@ -45,6 +45,7 @@ import com.asmusic.expressive.ui.components.LoadingBlock
 import com.asmusic.expressive.ui.components.PageHeaderAction
 import com.asmusic.expressive.ui.components.PageTitle
 import com.asmusic.expressive.ui.components.ShapedPanel
+import com.asmusic.expressive.ui.components.VipTag
 import com.asmusic.expressive.ui.design.AppSpacing
 import com.asmusic.expressive.ui.design.ExpressiveShapes
 import com.asmusic.expressive.ui.design.LocalAppEntryEpoch
@@ -55,6 +56,7 @@ import com.asmusic.expressive.ui.design.toExpressiveShape
 import com.asmusic.expressive.ui.port.AccountsPort
 import com.asmusic.expressive.ui.port.ProfileUi
 import com.asmusic.expressive.ui.port.StatsUi
+import com.asmusic.expressive.ui.port.showsNeteaseVip
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -112,10 +114,12 @@ fun ProfileScreen(
             )
         }
         item(key = "profile-card") {
-            val displayName = loggedAccounts.firstOrNull()?.nickname ?: player.nickname ?: "未登录"
-            val avatar = loggedAccounts.firstOrNull()?.avatarUrl ?: player.avatarUrl
+            val primaryAccount = loggedAccounts.firstOrNull()
+            val displayName = primaryAccount?.nickname ?: player.nickname ?: "未登录"
+            val avatar = primaryAccount?.avatarUrl ?: player.avatarUrl
             ProfileCard(
                 name = displayName,
+                vip = primaryAccount?.showsNeteaseVip() == true,
                 subtitle =
                     if (loggedAccounts.isEmpty()) {
                         "登录后同步歌单、喜欢与收听记录"
@@ -234,6 +238,7 @@ fun ProfileScreen(
 @Composable
 private fun ProfileCard(
     name: String,
+    vip: Boolean,
     subtitle: String,
     avatarUrl: String?,
     onManageAccounts: () -> Unit,
@@ -255,7 +260,20 @@ private fun ProfileCard(
                 )
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(name, style = MaterialTheme.typography.headlineSmallEmphasized, maxLines = 1)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            name,
+                            style = MaterialTheme.typography.headlineSmallEmphasized,
+                            maxLines = 1,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (vip) {
+                            Spacer(Modifier.width(8.dp))
+                            VipTag()
+                        }
+                    }
                     Spacer(Modifier.height(2.dp))
                     Text(
                         subtitle,

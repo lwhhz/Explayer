@@ -1162,17 +1162,15 @@ class NeteaseDirect(
         id: Long,
         level: String,
     ): SongStream? {
-        fun parse(
-            body: JSONObject?,
-            fallbackLevel: String,
-        ): SongStream? {
+        fun parse(body: JSONObject?): SongStream? {
             val first = body?.optJSONArray("data")?.optJSONObject(0) ?: return null
             val url =
                 first.optString("url", "").takeIf { it.isNotBlank() && it != "null" }
                     ?: return null
             return SongStream(
                 url = OfficialStreamPolicy.normalizeOfficialUrl(url),
-                level = first.optString("level", "").ifBlank { fallbackLevel },
+                // 只使用接口返回的实际档位；缺省时留空，不能用请求档位伪造。
+                level = first.optString("level", "").trim(),
                 bitrate = first.optInt("br", 0),
             )
         }
@@ -1184,7 +1182,12 @@ class NeteaseDirect(
                     .put("level", lv)
                     .put("encodeType", "flac")
             if (lv == "sky") payload.put("immerseType", "c51")
-            return parse(eapi("/api/song/enhance/player/url/v1", payload).body, lv)
+            val path = "/api/song/enhance/player/url/v1"
+            val eapiStream = parse(eapi(path, payload).body)
+            if (eapiStream != null) return eapiStream
+            // eapi 取流接口在部分网络环境返回 -460（网络环境存在风险），
+            // 同路径 weapi 仍会按 level 返回真实档位（真机已验证 Hi-Res / 超清母带）。
+            return parse(weapi(path, payload).body)
         }
 
         suspend fun attemptLegacy(): SongStream? {
@@ -1193,18 +1196,17 @@ class NeteaseDirect(
                     "/api/song/enhance/player/url",
                     JSONObject().put("ids", "[$id]").put("br", 320000),
                 ).body
-            return parse(body, "standard")
+            return parse(body)
         }
-        // Netease often answers a single level with -460 risk control while another
-        // level succeeds. Run the ladder with a short stagger and a total budget,
-        // short-circuiting as soon as any level (or the legacy endpoint) succeeds.
+        // 按音质从高到低顺序尝试；只有前一档失败才尝试下一档，避免较低档位
+        // 因响应更快抢先返回，导致账号可播的 Hi-Res 永远拿不到。
         val levels = OfficialStreamPolicy.levelsFor(level)
         val attempts = mutableListOf<suspend () -> SongStream?>()
         levels.forEach { lv -> attempts += suspend { attemptLevel(lv) } }
         attempts += suspend { attemptLegacy() }
-        return OfficialStreamPolicy.firstSuccess(
+        return OfficialStreamPolicy.orderedSuccess(
             budgetMs = OfficialStreamPolicy.TOTAL_BUDGET_MS,
-            staggerMs = OfficialStreamPolicy.ATTEMPT_STAGGER_MS,
+            attemptTimeoutMs = OfficialStreamPolicy.PREFERRED_ATTEMPT_TIMEOUT_MS,
             attempts = attempts,
         )
     }
@@ -1213,11 +1215,21 @@ class NeteaseDirect(
         if (config.cookie.isNullOrBlank()) return null
         val body = accountJson() ?: return null
         val p = body.optJSONObject("profile") ?: return null
+        val uid = p.optLong("userId", 0L).takeIf { it > 0L } ?: body.optJSONObject("account")?.optLong("id", 0L) ?: 0L
+        val vipBody =
+            if (uid > 0L) {
+                runCatching {
+                    eapi("/api/music-vip-membership/client/vip/info", JSONObject().put("uid", uid)).body
+                }.getOrNull()
+            } else {
+                null
+            }
+        val vip = parseNeteaseVipInfo(vipBody) ?: (p.optInt("vipType", 0) > 0)
         return UserProfile(
             userId = p.optLong("userId", 0L),
             nickname = p.optString("nickname", "网易云用户"),
             avatarUrl = p.optString("avatarUrl", "").takeIf { it.isNotBlank() },
-            vip = p.optInt("vipType", 0) > 0,
+            vip = vip,
         )
     }
 

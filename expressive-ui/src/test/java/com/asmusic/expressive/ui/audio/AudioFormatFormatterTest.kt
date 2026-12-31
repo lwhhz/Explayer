@@ -47,11 +47,11 @@ class AudioFormatFormatterTest {
     }
 
     @Test
-    fun mergePolicyPrefersLocalThenRuntimeThenPcmThenFallbackBitrate() {
+    fun mergePolicyPrefersLocalThenRuntimeThenPcmAndNeverFabricatesBitrate() {
         val local = AudioFormatUi(sampleRateHz = 96_000, bitDepth = 24, bitrateKbps = 2300, codec = "FLAC", channels = 2)
         val runtime = AudioFormatUi(sampleRateHz = 48_000, bitDepth = 16, bitrateKbps = 1400, codec = "AAC", channels = 1)
         val pcm = AudioFormatUi(sampleRateHz = 48_000, bitDepth = 32, codec = "PCM", channels = 2)
-        val merged = AudioFormatMergePolicy.merge(local, runtime, pcm, fallbackBitrateKbps = 999)
+        val merged = AudioFormatMergePolicy.merge(local, runtime, pcm)
         assertEquals(local, merged)
 
         val partial =
@@ -59,16 +59,15 @@ class AudioFormatFormatterTest {
                 local = AudioFormatUi(sampleRateHz = 44_100),
                 runtime = AudioFormatUi(bitDepth = 16, bitrateKbps = 320, codec = "audio/aac"),
                 pcm = AudioFormatUi(sampleRateHz = 48_000, bitDepth = 16, codec = "PCM", channels = 2),
-                fallbackBitrateKbps = 128,
             )
         assertEquals(
             AudioFormatUi(sampleRateHz = 44_100, bitDepth = 16, bitrateKbps = 320, codec = "AAC", channels = 2),
             partial,
         )
 
-        val onlyPcm = AudioFormatMergePolicy.merge(null, null, pcm, fallbackBitrateKbps = 192)
+        val onlyPcm = AudioFormatMergePolicy.merge(null, null, pcm)
         assertEquals(
-            AudioFormatUi(sampleRateHz = 48_000, bitDepth = 32, bitrateKbps = 192, codec = "PCM", channels = 2),
+            AudioFormatUi(sampleRateHz = 48_000, bitDepth = 32, bitrateKbps = 0, codec = "PCM", channels = 2),
             onlyPcm,
         )
     }

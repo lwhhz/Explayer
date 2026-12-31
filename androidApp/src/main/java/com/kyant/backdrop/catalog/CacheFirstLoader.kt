@@ -106,11 +106,13 @@ internal class CacheFirstLoader(
         fetch: suspend () -> T?,
         encode: (T) -> JSONObject,
         keepWhenEmpty: Boolean = false,
+        onFresh: (T) -> Unit = {},
     ) {
         launchBackground {
             val fresh = runCatching { fetch() }.getOrNull() ?: return@launchBackground
             if (!keepWhenEmpty && fresh is List<*> && fresh.isEmpty()) return@launchBackground
             runCatching { cache.write(key, encode(fresh)) }
+            onFresh(fresh)
         }
     }
 }

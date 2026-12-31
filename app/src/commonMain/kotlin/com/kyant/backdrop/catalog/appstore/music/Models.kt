@@ -45,7 +45,7 @@ data class Song(
     val genre: String = "流行",
     val commentCount: Int = 0,
     val favoriteCount: Int = 0,
-    val bitrateKbps: Int = 320,
+    val bitrateKbps: Int = 0,
     val sizeBytes: Long = 0L,
     /** 来源平台；历史数据与网易云数据默认 Netease。 */
     val platform: MusicPlatform = MusicPlatform.Netease,
@@ -293,7 +293,9 @@ enum class AudioQuality(
     ;
 
     companion object {
-        fun from(level: String?): AudioQuality = entries.firstOrNull { it.level == level } ?: Exhigh
+        fun fromOrNull(level: String?): AudioQuality? = entries.firstOrNull { it.level == level }
+
+        fun from(level: String?): AudioQuality = fromOrNull(level) ?: Exhigh
     }
 }
 

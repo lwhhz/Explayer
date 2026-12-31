@@ -337,8 +337,8 @@ class MusicBridgeImpl(
                 st.queueIndex = queueIndex
                 st.qualityOverride = snapshot.qualityOverride
                 st.currentQuality =
-                    snapshot.currentQualityLevel?.let {
-                        SongQuality(AudioQuality.from(it))
+                    snapshot.currentQualityLevel?.let { level ->
+                        AudioQuality.fromOrNull(level)?.let { SongQuality(it) }
                     }
                 val context = snapshot.source
                 st.heartMode = context.heartMode
@@ -529,6 +529,7 @@ class MusicBridgeImpl(
                 val cached = runCatching { profile() }.getOrNull()
                 st.nickname = cached?.nickname ?: "网易云用户"
                 st.avatarUrl = cached?.avatarUrl
+                st.vip = cached?.vip == true
                 launch {
                     runCatching { api.profile() }.getOrNull()?.let { rememberProfile(it) }
                 }
@@ -1009,7 +1010,12 @@ class MusicBridgeImpl(
                 )
             },
             refreshProfileInBackground = { key, fetch ->
-                cacheFirst.refreshInBackground(key, fetch = fetch, encode = { profileToJson(it) })
+                cacheFirst.refreshInBackground(
+                    key,
+                    fetch = fetch,
+                    encode = { profileToJson(it) },
+                    onFresh = { profile -> scope.launch { rememberProfile(profile) } },
+                )
             },
             isForeignSong = { id -> isForeignSong(id) },
             fetchSongSocial = { id -> api.songSocial(id) },
@@ -1032,10 +1038,22 @@ class MusicBridgeImpl(
 
     override suspend fun profile(): UserProfile? = socialProfileRepository.profile()
 
-    /** Keep the app-wide avatar / nickname in sync whenever the profile is resolved. */
+    /** Keep the app-wide avatar / nickname / VIP state in sync whenever the profile is resolved. */
     private fun rememberProfile(p: UserProfile): UserProfile {
         st.avatarUrl = p.avatarUrl
+        st.vip = p.vip
         if (p.nickname.isNotBlank()) st.nickname = p.nickname
+        val account = st.accountOf(MusicPlatform.Netease)
+        if (account != null && account.loggedIn) {
+            val updated =
+                account.copy(
+                    userId = p.userId.takeIf { it > 0L }?.toString() ?: account.userId,
+                    nickname = p.nickname.takeIf { it.isNotBlank() } ?: account.nickname,
+                    avatarUrl = p.avatarUrl ?: account.avatarUrl,
+                    vip = p.vip,
+                )
+            if (updated != account) upsertAccount(updated)
+        }
         return p
     }
 
@@ -2017,7 +2035,7 @@ class MusicBridgeImpl(
     }
 
     private fun markScriptQuality(level: String) {
-        st.currentQuality = SongQuality(AudioQuality.from(level))
+        st.currentQuality = AudioQuality.fromOrNull(level)?.let { SongQuality(it) }
         writeCurrentPlayback()
     }
 

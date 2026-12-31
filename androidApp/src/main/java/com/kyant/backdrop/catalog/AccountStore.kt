@@ -38,6 +38,7 @@ internal class AccountStore(
                         userId = o.optString("u"),
                         nickname = o.optString("n").takeIf { it.isNotBlank() },
                         avatarUrl = o.optString("a").takeIf { it.isNotBlank() },
+                        vip = o.optBoolean("v", false),
                         lastLoginAt = o.optLong("t", 0L),
                         participateInSearch = o.optBoolean("s", true),
                     )
@@ -60,6 +61,7 @@ internal class AccountStore(
                     .put("u", a.userId)
                     .put("n", a.nickname ?: "")
                     .put("a", a.avatarUrl ?: "")
+                    .put("v", a.vip)
                     .put("t", a.lastLoginAt)
                     .put("s", a.participateInSearch),
             )

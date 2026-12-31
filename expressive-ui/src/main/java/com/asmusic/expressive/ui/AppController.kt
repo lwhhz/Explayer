@@ -534,9 +534,12 @@ class AppController(
         }
     }
 
-    fun setPlaybackQuality(level: String?) {
+    fun setPlaybackQuality(
+        level: String?,
+        label: String? = null,
+    ) {
         ports.player.setPlaybackQuality(level)
-        showMessage(if (level == null) "音质已切换为自动" else "音质：$level")
+        showMessage(if (level == null) "音质已切换为自动" else "音质已切换为${label ?: level}")
     }
     // endregion
 

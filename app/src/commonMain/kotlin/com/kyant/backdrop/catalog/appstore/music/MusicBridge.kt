@@ -39,6 +39,9 @@ class MusicState {
     /** Remote avatar of the signed-in Netease account; null while signed out. */
     var avatarUrl by mutableStateOf<String?>(null)
 
+    /** 网易云账号真实 VIP 状态，由 /vip/info 与账号资料同步。 */
+    var vip by mutableStateOf(false)
+
     /** 头像来源（M5/T7）；默认跟随主账号。 */
     var avatarSource by mutableStateOf<AvatarSource>(AvatarSource.Default)
 
@@ -77,6 +80,7 @@ class MusicState {
         loggedIn = primary != null
         nickname = primary?.nickname
         avatarUrl = primary?.avatarUrl
+        vip = primary?.platform == MusicPlatform.Netease && primary.vip
     }
 
     // ---- 平台索引（M1/T15） ----

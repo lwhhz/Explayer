@@ -51,6 +51,7 @@ class FakeMusicState {
     val likedKeys = mutableSetOf<String>()
     val removedDownloadedKeys = mutableSetOf<String>()
     val downloadRequests = mutableListOf<Pair<List<String>, String?>>()
+    val playbackQualityRequests = mutableListOf<String?>()
     val scripts = MutableStateFlow<List<ScriptUi>>(emptyList())
     var scriptPickerOpened = 0
     val updateState = MutableStateFlow(AppUpdateStateUi())
@@ -327,7 +328,12 @@ fun fakePorts(seed: FakeMusicState = FakeMusicState()): MusicPorts {
                 return true
             }
 
-            override fun setPlaybackQuality(level: String?) = Unit
+            override fun setPlaybackQuality(level: String?) {
+                seed.playbackQualityRequests += level
+                seed.session.value = seed.session.value.copy(currentQualityLevel = level)
+            }
+
+            override suspend fun playbackQualities(track: TrackUi): List<DownloadQualityUi> = defaultPlaybackQualities()
 
             override fun enterHeartMode(): HeartModeEntryUi {
                 val current = seed.session.value.current
