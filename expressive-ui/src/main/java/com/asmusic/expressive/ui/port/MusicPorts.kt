@@ -386,7 +386,15 @@ data class PlaybackProgress(
     val durationMs: Long = 0L,
 )
 
-/** One ~30ms analysis window of the currently playing audio, normalised to 0..1 per band. */
+/**
+ * One ~11.6 ms spectral analysis frame of the currently playing audio.
+ *
+ * [level] / [bass] / [mid] / [treble] are AGC-normalised 0..1 band energies (steady passages sit
+ * near 0.7 instead of pinning at 1.0). [flux] is a spectral-flux onset score (~1.0 = clear
+ * onset); [onset] carries the strength of the most recent peak-picked onset until the next one,
+ * and [onsetSeq] increments per onset so polling the latest frame never misses an event.
+ * [streamMs] is the frame's output-PCM time since the last flush.
+ */
 @Immutable
 data class AudioEnergyFrame(
     val level: Float = 0f,
@@ -394,6 +402,11 @@ data class AudioEnergyFrame(
     val mid: Float = 0f,
     val treble: Float = 0f,
     val timestampNanos: Long = 0L,
+    val flux: Float = 0f,
+    val onset: Float = 0f,
+    val onsetBand: Int = 0,
+    val onsetSeq: Int = 0,
+    val streamMs: Float = 0f,
 ) {
     val isSilent: Boolean get() = level <= 0.01f
 }

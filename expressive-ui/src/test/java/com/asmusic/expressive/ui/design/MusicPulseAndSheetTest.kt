@@ -17,29 +17,46 @@ import kotlin.random.Random
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 class MusicPulseAndSheetTest {
     @Test
-    fun audioOnsetsDriveIrregularRipplesAndSilenceStaysStill() {
+    fun newOnsetSequenceDrivesIrregularRipplesAndSilenceStaysStill() {
         val state = MusicPulseState()
         state.activate()
-        // Quiet ambient bed: never spawns decorative ripples without a musical onset.
-        repeat(40) { state.advance(1f / 30f, AudioEnergyFrame(level = 0.18f, bass = 0.15f, mid = 0.20f)) }
+        // Steady bed with no new onset sequence: never spawns decorative ripples.
+        repeat(40) { state.advance(1f / 30f, AudioEnergyFrame(level = 0.45f, bass = 0.4f, mid = 0.5f, treble = 0.35f)) }
         assertEquals(0, state.ripples.size)
         assertEquals(0f, state.onset, 0.02f)
 
-        // Two differently-spaced loud hits followed by sustained quiet: count and timing are
-        // driven by the energy jumps, not a fixed beat clock.
-        state.advance(1f / 30f, AudioEnergyFrame(level = 0.88f, bass = 0.95f, mid = 0.62f))
-        val firstCount = state.ripples.size
-        assertTrue("first hit should emit a ripple", firstCount >= 1)
+        // First peak-picked onset from the analyzer (sequence 1, low band).
+        state.advance(
+            1f / 30f,
+            AudioEnergyFrame(level = 0.7f, bass = 0.9f, mid = 0.5f, onset = 0.62f, onsetBand = 0, onsetSeq = 1),
+        )
+        assertEquals(1, state.ripples.size)
         val first = state.ripples.last()
-        assertTrue(first.strength > 0.34f)
+        assertEquals(0.62f, first.strength, 0.0001f)
         assertEquals(0, first.band)
+        assertEquals(1.05f + 0.62f * 0.62f + 0.08f, first.lifetime, 0.001f)
 
-        repeat(4) { state.advance(1f / 30f, AudioEnergyFrame(level = 0.24f, bass = 0.20f, mid = 0.24f)) }
-        state.advance(0.16f, AudioEnergyFrame(level = 0.82f, bass = 0.30f, mid = 0.92f, treble = 0.85f))
-        state.advance(1f / 30f, AudioEnergyFrame(level = 0.82f, bass = 0.30f, mid = 0.92f, treble = 0.85f))
-        assertTrue("second hit should emit another ripple", state.ripples.size > firstCount)
-        assertTrue("mid/vocal hit is tagged differently", state.ripples.last().band != 0)
+        // Repeated frames carrying the same sequence number are the persisted onset, not new hits.
+        repeat(4) {
+            state.advance(
+                1f / 30f,
+                AudioEnergyFrame(level = 0.6f, bass = 0.5f, mid = 0.55f, onset = 0.62f, onsetBand = 0, onsetSeq = 1),
+            )
+        }
+        assertEquals(1, state.ripples.size)
+
+        // Second onset arrives at a different, non-timer spacing and in another band.
+        state.advance(
+            0.16f,
+            AudioEnergyFrame(level = 0.72f, bass = 0.35f, mid = 0.9f, treble = 0.8f, onset = 0.9f, onsetBand = 1, onsetSeq = 2),
+        )
+        assertEquals(2, state.ripples.size)
+        assertEquals(1, state.ripples.last().band)
         assertTrue("no ripple aligns to a fixed timer", state.ripples.last().bornAt - first.bornAt > 0.15f)
+
+        // The analyzer resets its sequence on seek with a zero onset strength: realign only, no fake ripple.
+        state.advance(1f / 30f, AudioEnergyFrame(onsetSeq = 0))
+        assertEquals(2, state.ripples.size)
 
         state.deactivate()
         assertFalse(state.active)
@@ -48,16 +65,35 @@ class MusicPulseAndSheetTest {
     }
 
     @Test
-    fun loweredThresholdsEmitRippleOnModerateOnset() {
+    fun steadyFullScaleEnergyWithoutNewOnsetNeverSpawnsRipples() {
         val state = MusicPulseState()
         state.activate()
-        repeat(30) { state.advance(1f / 30f, AudioEnergyFrame(level = 0.18f, bass = 0.15f, mid = 0.20f)) }
+        // The old fixed-dB saturation case: every band pinned at 1.0 for 3 s must stay still
+        // because the analyzer found no new onset (this is what "no feedback" used to look like).
+        repeat(90) {
+            state.advance(1f / 30f, AudioEnergyFrame(level = 1f, bass = 1f, mid = 1f, treble = 1f, onsetSeq = 0))
+        }
         assertEquals(0, state.ripples.size)
+        assertTrue(state.energy > 0.9f)
 
-        // A modest lift around 0.28 was previously ignored by the 0.34 drive gate.
-        state.advance(1f / 30f, AudioEnergyFrame(level = 0.28f, bass = 0.22f, mid = 0.27f))
+        // A fresh onset at moderate strength uses the analyzer's 0.3..1 band-tagged strength.
+        state.advance(
+            1f / 30f,
+            AudioEnergyFrame(level = 0.8f, bass = 0.6f, mid = 0.7f, onset = 0.35f, onsetBand = 2, onsetSeq = 1),
+        )
         assertEquals(1, state.ripples.size)
+        assertEquals(2, state.ripples.last().band)
         assertTrue(state.ripples.last().strength in 0.28f..1f)
+    }
+
+    @Test
+    fun activatingWithExistingFrameDoesNotReplayStaleOnset() {
+        val state = MusicPulseState()
+        state.activate(AudioEnergyFrame(onset = 0.9f, onsetBand = 1, onsetSeq = 5))
+        state.advance(1f / 30f, AudioEnergyFrame(onset = 0.9f, onsetBand = 1, onsetSeq = 5))
+        assertEquals(0, state.ripples.size)
+        state.advance(1f / 30f, AudioEnergyFrame(onset = 0.5f, onsetBand = 0, onsetSeq = 6))
+        assertEquals(1, state.ripples.size)
     }
 
     @Test

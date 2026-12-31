@@ -690,6 +690,11 @@ class LegacyMusicAdapter(
                     mid = frame.mid,
                     treble = frame.treble,
                     timestampNanos = frame.timestampNanos,
+                    flux = frame.flux,
+                    onset = frame.onset,
+                    onsetBand = frame.onsetBand,
+                    onsetSeq = frame.onsetSeq,
+                    streamMs = frame.streamMs,
                 )
             }
         }

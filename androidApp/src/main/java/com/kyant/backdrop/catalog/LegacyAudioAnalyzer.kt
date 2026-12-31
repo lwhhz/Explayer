@@ -4,19 +4,22 @@ import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.UnstableApi
+import com.asmusic.expressive.ui.audio.SpectralFeatureExtractor
+import com.asmusic.expressive.ui.audio.SpectralFeatures
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import kotlin.math.exp
-import kotlin.math.log10
-import kotlin.math.max
-import kotlin.math.sqrt
 
-/** Latest analysed window of decoded playback audio (normalised 0..1 per band). */
+/** Latest analysed spectral frame of decoded playback audio (see [SpectralFeatures] for field semantics). */
 data class LegacyAudioFrame(
     val level: Float = 0f,
     val bass: Float = 0f,
     val mid: Float = 0f,
     val treble: Float = 0f,
+    val flux: Float = 0f,
+    val onset: Float = 0f,
+    val onsetBand: Int = 0,
+    val onsetSeq: Int = 0,
+    val streamMs: Float = 0f,
     val timestampNanos: Long = 0L,
 )
 
@@ -33,8 +36,9 @@ data class LegacyPcmFormat(
  * speaker. It never mutates samples and needs no RECORD_AUDIO permission: the player already has
  * the exact stream that is audible, including network streams and local files.
  *
- * Bass/mid/treble split uses two one-pole low-pass filters (about 180 Hz and 1.8 kHz), which is
- * cheap enough to run on the audio thread and good enough to drive onset-reactive visuals.
+ * Feature extraction (STFT band energies, spectral flux and peak-picked onsets) lives in the pure
+ * Kotlin [SpectralFeatureExtractor] so it can be unit-tested without Android; this class only
+ * converts decoded PCM to mono samples and publishes the extractor's latest frame.
  */
 @OptIn(UnstableApi::class)
 class LegacyAudioAnalyzer : BasePassthroughTap() {
@@ -43,16 +47,7 @@ class LegacyAudioAnalyzer : BasePassthroughTap() {
     private var encoding = C.ENCODING_INVALID
     private var bytesPerSample = 0
 
-    private var lowCut = 0.05f
-    private var midCut = 0.25f
-    private var lpBass = 0f
-    private var lpMid = 0f
-    private var sumBass = 0f
-    private var sumMid = 0f
-    private var sumTreble = 0f
-    private var sumLevel = 0f
-    private var blockFrames = 0
-    private var blockTarget = 1024
+    private var extractor: SpectralFeatureExtractor? = null
 
     @Volatile private var snapshot = LegacyAudioFrame()
 
@@ -78,6 +73,7 @@ class LegacyAudioAnalyzer : BasePassthroughTap() {
                 else -> 0
             }
         if (sampleRate <= 0 || channels <= 0 || bytesPerSample == 0) {
+            extractor = null
             pcmFormat = LegacyPcmFormat()
             onFormatChanged?.invoke()
             return false
@@ -97,16 +93,16 @@ class LegacyAudioAnalyzer : BasePassthroughTap() {
                 isFloat = encoding == C.ENCODING_PCM_FLOAT,
             )
         onFormatChanged?.invoke()
-        // One-pole low-pass coefficients: 1 - exp(-2*pi*fc/sr).
-        lowCut = 1f - exp(-2f * Math.PI.toFloat() * 180f / sampleRate)
-        midCut = 1f - exp(-2f * Math.PI.toFloat() * 1_800f / sampleRate)
-        blockTarget = (sampleRate / 32).coerceAtLeast(128)
-        resetDsp()
+        extractor =
+            SpectralFeatureExtractor(sampleRate) { features ->
+                publish(features)
+            }
+        snapshot = LegacyAudioFrame()
         return true
     }
 
     override fun onFlush() {
-        resetDsp()
+        extractor?.reset()
         snapshot = LegacyAudioFrame()
     }
 
@@ -115,69 +111,41 @@ class LegacyAudioAnalyzer : BasePassthroughTap() {
         channels = 0
         encoding = C.ENCODING_INVALID
         bytesPerSample = 0
+        extractor = null
         pcmFormat = LegacyPcmFormat()
-        resetDsp()
         snapshot = LegacyAudioFrame()
         onFormatChanged?.invoke()
     }
 
-    private fun resetDsp() {
-        lpBass = 0f
-        lpMid = 0f
-        sumBass = 0f
-        sumMid = 0f
-        sumTreble = 0f
-        sumLevel = 0f
-        blockFrames = 0
-    }
-
     override fun analyze(buffer: ByteBuffer) {
-        val sr = sampleRate
         val ch = channels
         val bps = bytesPerSample
-        if (sr <= 0 || ch <= 0 || bps <= 0) return
+        val target = extractor ?: return
+        if (sampleRate <= 0 || ch <= 0 || bps <= 0) return
         buffer.order(ByteOrder.LITTLE_ENDIAN)
         while (buffer.remaining() >= ch * bps) {
             var mono = 0f
             for (c in 0 until ch) {
                 mono += readSample(buffer, encoding, bps)
             }
-            mono /= ch
-            // Filtered band split; the two low-pass outputs bound three perceptual bands.
-            lpBass += lowCut * (mono - lpBass)
-            lpMid += midCut * (mono - lpMid)
-            val bass = lpBass
-            val mid = lpMid - lpBass
-            val treble = mono - lpMid
-            sumBass += bass * bass
-            sumMid += mid * mid
-            sumTreble += treble * treble
-            sumLevel += mono * mono
-            blockFrames++
-            if (blockFrames >= blockTarget) publish()
+            target.push(mono / ch)
         }
     }
 
-    private fun publish() {
-        val count = blockFrames.coerceAtLeast(1)
-        val inv = 1f / count
-        val rmsLevel = sqrt(sumLevel * inv)
-        val rmsBass = sqrt(sumBass * inv)
-        val rmsMid = sqrt(sumMid * inv)
-        val rmsTreble = sqrt(sumTreble * inv)
+    private fun publish(features: SpectralFeatures) {
         snapshot =
             LegacyAudioFrame(
-                level = normalise(rmsLevel, 1.0f),
-                bass = normalise(rmsBass, 1.6f),
-                mid = normalise(rmsMid, 1.3f),
-                treble = normalise(rmsTreble, 2.0f),
+                level = features.level,
+                bass = features.bass,
+                mid = features.mid,
+                treble = features.treble,
+                flux = features.flux,
+                onset = features.onset,
+                onsetBand = features.onsetBand,
+                onsetSeq = features.onsetSeq,
+                streamMs = features.streamMs,
                 timestampNanos = System.nanoTime(),
             )
-        sumBass = 0f
-        sumMid = 0f
-        sumTreble = 0f
-        sumLevel = 0f
-        blockFrames = 0
     }
 
     private fun readSample(
@@ -216,16 +184,6 @@ class LegacyAudioAnalyzer : BasePassthroughTap() {
                 0f
             }
         }
-
-    private fun normalise(
-        rms: Float,
-        gain: Float,
-    ): Float {
-        // Keep 6 dB of headroom above the old -10 dB ceiling: mastered music was saturating
-        // bass/level near 1.0, flattening the energy rises that drive onset-locked ripples.
-        val db = 20f * log10(max(rms * gain, 1e-5f))
-        return ((db + 46f) / 42f).coerceIn(0f, 1f)
-    }
 }
 
 /**

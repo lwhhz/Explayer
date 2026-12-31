@@ -27,12 +27,14 @@ data class RippleBurst(
 )
 
 /**
- * Audio-reactive visual state driven by real decoded playback energy rather than a fixed clock.
+ * Audio-reactive visual state driven by real decoded playback audio rather than a fixed clock.
  *
- * The platform audio tap publishes ~30 Hz band energies. This state smooths them for display and
- * runs an adaptive-baseline onset detector (rising edge + loudness above recent baseline + small
- * refractory gap) so ripples follow the actual phrasing of the song: they fire on drum hits,
- * vocal entries and section lifts, stay quiet in ambient passages, and never align to a timer.
+ * The platform audio tap publishes ~86 Hz spectral frames (AGC-normalised band energies plus
+ * spectral-flux peak-picked onsets). This state smooths the band energies for display and turns
+ * each new [AudioEnergyFrame.onsetSeq] into a [RippleBurst], so ripples follow the actual phrasing
+ * of the song (drum hits, vocal entries, section lifts), stay quiet in ambient passages, and never
+ * align to a timer. Onset peak-picking happens in the analyzer at its own frame rate, so polling
+ * the latest frame every vsync cannot drop an onset.
  */
 @Stable
 class MusicPulseState {
@@ -53,13 +55,13 @@ class MusicPulseState {
     var active by mutableStateOf(false)
         private set
 
-    private var baseline = 0f
-    private var previousDrive = 0f
-    private var lastOnsetAt = -10f
+    private var lastOnsetSeq = 0
     private var nextRippleId = 0
 
-    fun activate() {
+    /** 激活并把序号对齐到当前帧，避免暂停/歌词页返回后把旧起音补发成波纹。 */
+    fun activate(frame: AudioEnergyFrame = AudioEnergyFrame()) {
         active = true
+        lastOnsetSeq = frame.onsetSeq
     }
 
     fun deactivate() {
@@ -70,9 +72,7 @@ class MusicPulseState {
         treble = 0f
         onset = 0f
         ripples = emptyList()
-        baseline = 0f
-        previousDrive = 0f
-        lastOnsetAt = -10f
+        lastOnsetSeq = 0
     }
 
     fun reset() {
@@ -99,49 +99,25 @@ class MusicPulseState {
         mid += (targetMid - mid) * smooth
         treble += (targetTreble - treble) * smooth
 
-        if (targetLevel <= 0.01f && targetBass <= 0.01f && targetMid <= 0.01f) {
-            previousDrive = 0f
-            baseline += (0f - baseline) * (1f - exp(-dt * 0.8f))
-            onset *= exp(-dt * 5.2f)
-            pruneRipples()
-            return
+        if (frame.onsetSeq != lastOnsetSeq) {
+            lastOnsetSeq = frame.onsetSeq
+            // 分析器 reset（seek）后序号归零且起音强度为 0，此时只对齐序号、不补发波纹。
+            if (frame.onset > 0f) {
+                val strength = frame.onset.coerceIn(MIN_ONSET_STRENGTH, 1f)
+                val band = frame.onsetBand.coerceIn(0, 2)
+                val lifetime = 1.05f + 0.62f * strength + if (band == 0) 0.08f else 0f
+                val burst =
+                    RippleBurst(
+                        id = nextRippleId++,
+                        bornAt = clockSeconds,
+                        strength = strength,
+                        band = band,
+                        lifetime = lifetime,
+                    )
+                ripples = (ripples + burst).takeLast(MAX_RIPPLES)
+                onset = max(onset, strength)
+            }
         }
-
-        // Low frequencies carry kicks/bass lines; a touch of mid catches snares and vocal lifts.
-        val drive = max(targetLevel, max(targetBass, targetMid * 0.92f))
-        val rise = drive - previousDrive
-        val baselineAlpha = 1f - exp(-dt * if (drive > baseline) 1.1f else 0.4f)
-        baseline += (drive - baseline) * baselineAlpha
-        // Tuned to fire on ordinary musical accents, not only very loud hits: quiet steady
-        // passages still sit below the drive gate, while moderate drum/vocal lifts add a ripple.
-        val threshold = baseline + 0.052f
-        val gap = clockSeconds - lastOnsetAt
-        if (rise > 0.025f && drive > threshold && drive > 0.22f && gap > 0.11f) {
-            val strength =
-                (
-                    ((rise / 0.16f).coerceIn(0f, 1f) * 0.58f) +
-                        (((drive - baseline) / 0.22f).coerceIn(0f, 1f) * 0.42f)
-                ).coerceIn(0.28f, 1f)
-            val band =
-                when {
-                    targetBass >= targetMid && targetBass >= targetTreble -> 0
-                    targetMid >= targetTreble -> 1
-                    else -> 2
-                }
-            val lifetime = 1.05f + 0.62f * strength + if (band == 0) 0.08f else 0f
-            val burst =
-                RippleBurst(
-                    id = nextRippleId++,
-                    bornAt = clockSeconds,
-                    strength = strength,
-                    band = band,
-                    lifetime = lifetime,
-                )
-            ripples = (ripples + burst).takeLast(MAX_RIPPLES)
-            onset = max(onset, strength)
-            lastOnsetAt = clockSeconds
-        }
-        previousDrive = drive
         onset *= exp(-dt * 5.2f)
         pruneRipples()
     }
@@ -154,6 +130,7 @@ class MusicPulseState {
 
     private companion object {
         const val MAX_RIPPLES = 7
+        const val MIN_ONSET_STRENGTH = 0.28f
     }
 }
 
@@ -170,7 +147,7 @@ fun rememberMusicPulse(
             state.deactivate()
             return@LaunchedEffect
         }
-        state.activate()
+        state.activate(audio.sample())
         var last = withFrameNanos { it }
         while (isActive) {
             val now = withFrameNanos { it }
