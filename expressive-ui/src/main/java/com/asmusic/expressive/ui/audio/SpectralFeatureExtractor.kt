@@ -24,6 +24,9 @@ import kotlin.math.sqrt
  *   0=低 / 1=中 / 2=高）。它们保持到下一次起音为止，[onsetSeq] 每发一次起音自增，UI 轮询时
  *   用序号判断有没有新起音，不会因为轮询掉帧而漏事件。
  * - [streamMs]：该帧窗口中心相对上次 [reset] 的输出 PCM 时间（毫秒）。
+ * - [beatSeq] / [beatStrength] / [bpm] / [beatConfidence]：因果节拍钟（[BeatClock]）的输出。
+ *   [beatSeq] 每发一拍自增，[beatStrength]（0.3..1）保持到下一拍；[bpm] 为当前锁定的速度（未锁定为 0），
+ *   [beatConfidence] 为自相关峰显著度（0..1，低于阈值时不打拍）。与起音一样，UI 按序号增量消费不漏拍。
  */
 data class SpectralFeatures(
     val level: Float,
@@ -36,6 +39,10 @@ data class SpectralFeatures(
     val onsetSeq: Int,
     val streamMs: Float,
     val silent: Boolean,
+    val beatSeq: Int = 0,
+    val beatStrength: Float = 0f,
+    val bpm: Float = 0f,
+    val beatConfidence: Float = 0f,
 )
 
 /**
@@ -61,6 +68,8 @@ class SpectralFeatureExtractor(
     private val hop: Int = max(1, min((sampleRate / TARGET_FRAME_RATE_HZ + 0.5f).roundToInt(), halfSize))
 
     private val frameSeconds: Float = hop.toFloat() / sampleRate
+
+    private val beatClock = BeatClock(frameSeconds * 1_000f)
 
     private val window = FloatArray(fftSize) { 0.5f - 0.5f * cos(TWO_PI * it / fftSize) }
 
@@ -209,6 +218,7 @@ class SpectralFeatureExtractor(
         pendingHighFlux = 0f
         pendingAboveGate = false
         lastOnsetFrame = Long.MIN_VALUE / 4
+        beatClock.reset()
         prevLogMag.fill(0f)
     }
 
@@ -317,6 +327,7 @@ class SpectralFeatureExtractor(
         }
 
         val streamMs = max(0L, totalSamples - fftSize / 2) * 1000f / sampleRate
+        beatClock.process(streamMs, if (silent) 0f else z, silent)
         frameIndex++
         onFrame(
             SpectralFeatures(
@@ -330,6 +341,10 @@ class SpectralFeatureExtractor(
                 onsetSeq = onsetSeq,
                 streamMs = streamMs,
                 silent = silent,
+                beatSeq = beatClock.beatSeq,
+                beatStrength = beatClock.beatStrength,
+                bpm = beatClock.bpm,
+                beatConfidence = beatClock.beatConfidence,
             ),
         )
     }

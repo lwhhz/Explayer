@@ -30,11 +30,14 @@ data class RippleBurst(
  * Audio-reactive visual state driven by real decoded playback audio rather than a fixed clock.
  *
  * The platform audio tap publishes ~86 Hz spectral frames (AGC-normalised band energies plus
- * spectral-flux peak-picked onsets). This state smooths the band energies for display and turns
- * each new [AudioEnergyFrame.onsetSeq] into a [RippleBurst], so ripples follow the actual phrasing
- * of the song (drum hits, vocal entries, section lifts), stay quiet in ambient passages, and never
- * align to a timer. Onset peak-picking happens in the analyzer at its own frame rate, so polling
- * the latest frame every vsync cannot drop an onset.
+ * spectral-flux peak-picked onsets and the causal beat clock's beats). This state smooths the
+ * band energies for display and turns each new [AudioEnergyFrame.onsetSeq] into a [RippleBurst],
+ * so ripples follow the actual phrasing of the song (drum hits, vocal entries, section lifts),
+ * stay quiet in ambient passages, and never align to a timer. Each new [AudioEnergyFrame.beatSeq]
+ * resets [beatPulse] to 1 and decays it with τ≈200 ms, giving the cover one visible "nod" per
+ * tracked beat; [bpm] / [beatConfidence] mirror the beat clock for diagnostics and later mapping.
+ * Onset and beat peak-picking happen in the analyzer at its own frame rate, so polling the latest
+ * frame every vsync cannot drop an event.
  */
 @Stable
 class MusicPulseState {
@@ -50,18 +53,29 @@ class MusicPulseState {
         private set
     var onset by mutableFloatStateOf(0f)
         private set
+    var beatPulse by mutableFloatStateOf(0f)
+        private set
+    var bpm by mutableFloatStateOf(0f)
+        private set
+    var beatConfidence by mutableFloatStateOf(0f)
+        private set
     var ripples by mutableStateOf<List<RippleBurst>>(emptyList())
         private set
     var active by mutableStateOf(false)
         private set
 
     private var lastOnsetSeq = 0
+    private var lastBeatSeq = 0
     private var nextRippleId = 0
 
-    /** 激活并把序号对齐到当前帧，避免暂停/歌词页返回后把旧起音补发成波纹。 */
+    /** 激活并把序号对齐到当前帧，避免暂停/歌词页返回后把旧起音、旧拍点补发成波纹或脉冲。 */
     fun activate(frame: AudioEnergyFrame = AudioEnergyFrame()) {
         active = true
         lastOnsetSeq = frame.onsetSeq
+        lastBeatSeq = frame.beatSeq
+        bpm = frame.bpm
+        beatConfidence = frame.beatConfidence
+        beatPulse = 0f
     }
 
     fun deactivate() {
@@ -71,8 +85,12 @@ class MusicPulseState {
         mid = 0f
         treble = 0f
         onset = 0f
+        beatPulse = 0f
+        bpm = 0f
+        beatConfidence = 0f
         ripples = emptyList()
         lastOnsetSeq = 0
+        lastBeatSeq = 0
     }
 
     fun reset() {
@@ -119,6 +137,14 @@ class MusicPulseState {
             }
         }
         onset *= exp(-dt * 5.2f)
+        beatPulse *= exp(-dt / BEAT_PULSE_TAU_SECONDS)
+        bpm = frame.bpm
+        beatConfidence = frame.beatConfidence
+        if (frame.beatSeq != lastBeatSeq) {
+            lastBeatSeq = frame.beatSeq
+            // 分析器 reset（seek）后序号归零且强度为 0：只对齐序号、不补发脉冲。
+            if (frame.beatStrength > 0f) beatPulse = 1f
+        }
         pruneRipples()
     }
 
@@ -131,6 +157,7 @@ class MusicPulseState {
     private companion object {
         const val MAX_RIPPLES = 7
         const val MIN_ONSET_STRENGTH = 0.28f
+        const val BEAT_PULSE_TAU_SECONDS = 0.2f
     }
 }
 

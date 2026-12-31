@@ -5,6 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
 import kotlin.math.exp
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -157,6 +158,35 @@ class SpectralFeatureExtractorTest {
         val settled = frames.filter { it.streamMs > transitionMs + 3_500f }
         val averageLevel = settled.map { it.level }.average()
         assertTrue("AGC should settle near 0.7 again, was $averageLevel", averageLevel in 0.62..0.8)
+    }
+
+    @Test
+    fun clickTrainLocksBeatClockAndPublishesBeatFields() {
+        val sampleRate = 44_100
+        val frames = collect(sampleRate, clickTrack(sampleRate, 12f, bpm = 120f, masterGain = 1f))
+        val last = frames.last()
+        assertTrue("click track should lock near 120 BPM, was ${last.bpm}", last.bpm in 118.5f..121.5f)
+        assertTrue("beat confidence should be musical, was ${last.beatConfidence}", last.beatConfidence >= 0.3f)
+
+        val beatEvents = ArrayList<SpectralFeatures>()
+        var seenSeq = 0
+        for (frame in frames) {
+            if (frame.beatSeq != seenSeq) {
+                seenSeq = frame.beatSeq
+                beatEvents += frame
+            }
+        }
+        assertTrue("expected tracked beats after lock, got ${beatEvents.size}", beatEvents.size >= 8)
+        val settled = beatEvents.filter { it.streamMs > 6_000f }
+        assertTrue("expected steady beats in the second half, got ${settled.size}", settled.size >= 6)
+        for (event in settled) {
+            assertTrue("beat strength out of range: ${event.beatStrength}", event.beatStrength in 0.3f..1f)
+            val nearest = 500f + ((event.streamMs - 500f) / 500f).roundToInt() * 500f
+            val error = event.streamMs - nearest
+            assertTrue("beat at ${event.streamMs}ms should sit near the 500 ms grid, off by $error ms", error in -45f..45f)
+        }
+        val intervals = settled.zipWithNext { a, b -> b.streamMs - a.streamMs }
+        assertEquals("mean beat interval", 500f, intervals.average().toFloat(), 25f)
     }
 
     @Test

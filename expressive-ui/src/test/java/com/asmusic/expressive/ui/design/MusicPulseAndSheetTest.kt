@@ -12,6 +12,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.exp
 import kotlin.random.Random
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -110,6 +111,45 @@ class MusicPulseAndSheetTest {
         assertTrue("silence should lower energy", state.energy < heldEnergy)
         state.deactivate()
         assertEquals(0f, state.bass, 0.0001f)
+    }
+
+    @Test
+    fun beatSequenceDrivesBeatPulseDecayAndExposesTempoState() {
+        val state = MusicPulseState()
+        // Activating while a beat is already present must not replay that stale beat as a pulse.
+        state.activate(AudioEnergyFrame(beatSeq = 3, beatStrength = 0.8f, bpm = 120f, beatConfidence = 0.7f))
+        assertEquals(0f, state.beatPulse, 0.0001f)
+        assertEquals(120f, state.bpm, 0.0001f)
+        assertEquals(0.7f, state.beatConfidence, 0.0001f)
+        state.advance(1f / 30f, AudioEnergyFrame(beatSeq = 3, beatStrength = 0.8f, bpm = 120f, beatConfidence = 0.7f))
+        assertEquals(0f, state.beatPulse, 0.0001f)
+
+        // A new beat resets beatPulse to 1.
+        state.advance(1f / 60f, AudioEnergyFrame(beatSeq = 4, beatStrength = 0.65f, bpm = 120f, beatConfidence = 0.7f))
+        assertEquals(1f, state.beatPulse, 0.0001f)
+        // The same sequence number persists between beats and must not retrigger.
+        repeat(4) {
+            state.advance(0.05f, AudioEnergyFrame(beatSeq = 4, beatStrength = 0.65f, bpm = 120f, beatConfidence = 0.7f))
+        }
+        // 0.2 s after the beat with τ = 0.2 s the pulse has decayed to e^-1.
+        assertEquals(exp(-1f), state.beatPulse, 0.02f)
+        assertEquals(120f, state.bpm, 0.001f)
+
+        // Analyzer reset on seek (seq 0, strength 0) realigns without firing a pulse and clears tempo.
+        val decayed = state.beatPulse
+        state.advance(1f / 60f, AudioEnergyFrame(beatSeq = 0, beatStrength = 0f, bpm = 0f, beatConfidence = 0f))
+        assertEquals(decayed * exp(-1f / 12f), state.beatPulse, 0.005f)
+        assertEquals(0f, state.bpm, 0f)
+        assertEquals(0f, state.beatConfidence, 0f)
+
+        state.advance(1f / 60f, AudioEnergyFrame(beatSeq = 1, beatStrength = 0.5f, bpm = 126f, beatConfidence = 0.6f))
+        assertEquals(1f, state.beatPulse, 0.0001f)
+        assertEquals(126f, state.bpm, 0.001f)
+
+        state.deactivate()
+        assertEquals(0f, state.beatPulse, 0f)
+        assertEquals(0f, state.bpm, 0f)
+        assertEquals(0f, state.beatConfidence, 0f)
     }
 
     @Test

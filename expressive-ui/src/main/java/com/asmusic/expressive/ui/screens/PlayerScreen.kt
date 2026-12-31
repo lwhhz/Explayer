@@ -795,9 +795,10 @@ private fun PlayerArtwork(
                 Modifier.fillMaxSize().graphicsLayer {
                     val energy = pulse?.energy ?: 0f
                     val onset = pulse?.onset ?: 0f
+                    val beatPulse = pulse?.beatPulse ?: 0f
                     val scale =
                         breathScale *
-                            (1f + 0.012f * energy + 0.022f * onset) *
+                            (1f + 0.012f * energy + 0.022f * onset + 0.02f * beatPulse) *
                             (1f + 0.12f * meteor.charge.value + 0.06f * meteor.punch.value)
                     scaleX = scale
                     scaleY = scale

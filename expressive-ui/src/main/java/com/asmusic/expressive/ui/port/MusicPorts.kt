@@ -394,6 +394,9 @@ data class PlaybackProgress(
  * onset); [onset] carries the strength of the most recent peak-picked onset until the next one,
  * and [onsetSeq] increments per onset so polling the latest frame never misses an event.
  * [streamMs] is the frame's output-PCM time since the last flush.
+ * [beatSeq] increments per beat tracked by the causal beat clock; [beatStrength] (0.3..1) is the
+ * strength of the latest beat until the next one, [bpm] the currently locked tempo (0 when not
+ * locked) and [beatConfidence] the autocorrelation peak salience (0..1).
  */
 @Immutable
 data class AudioEnergyFrame(
@@ -407,6 +410,10 @@ data class AudioEnergyFrame(
     val onsetBand: Int = 0,
     val onsetSeq: Int = 0,
     val streamMs: Float = 0f,
+    val beatSeq: Int = 0,
+    val beatStrength: Float = 0f,
+    val bpm: Float = 0f,
+    val beatConfidence: Float = 0f,
 ) {
     val isSilent: Boolean get() = level <= 0.01f
 }

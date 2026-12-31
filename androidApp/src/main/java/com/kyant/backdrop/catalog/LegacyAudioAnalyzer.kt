@@ -24,6 +24,10 @@ data class LegacyAudioFrame(
     val onsetBand: Int = 0,
     val onsetSeq: Int = 0,
     val streamMs: Float = 0f,
+    val beatSeq: Int = 0,
+    val beatStrength: Float = 0f,
+    val bpm: Float = 0f,
+    val beatConfidence: Float = 0f,
     val timestampNanos: Long = 0L,
 )
 
@@ -188,6 +192,10 @@ class LegacyAudioAnalyzer : BasePassthroughTap() {
             onsetBand = onsetBand,
             onsetSeq = onsetSeq,
             streamMs = streamMs,
+            beatSeq = beatSeq,
+            beatStrength = beatStrength,
+            bpm = bpm,
+            beatConfidence = beatConfidence,
             timestampNanos = System.nanoTime(),
         )
 

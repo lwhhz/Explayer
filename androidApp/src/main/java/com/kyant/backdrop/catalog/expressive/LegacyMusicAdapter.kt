@@ -682,6 +682,8 @@ class LegacyMusicAdapter(
 
     private var loggedOnsetSeq = 0
 
+    private var loggedBeatSeq = 0
+
     private val audioPort =
         AudioReactivePort {
             val runtimePlayer = MusicRuntime.playerOrNull()
@@ -693,6 +695,7 @@ class LegacyMusicAdapter(
                 // 分析点在 AudioTrack 之前，最新帧比声音早 0.25–0.75 s；按真实播放位置取对应的历史帧。
                 val frame = analyzer.frameAtPlaybackPosition(positionMs) ?: analyzer.frame()
                 logRhythmOnset(analyzer, frame, positionMs)
+                logRhythmBeat(analyzer, frame, positionMs)
                 AudioEnergyFrame(
                     level = frame.level,
                     bass = frame.bass,
@@ -704,9 +707,29 @@ class LegacyMusicAdapter(
                     onsetBand = frame.onsetBand,
                     onsetSeq = frame.onsetSeq,
                     streamMs = frame.streamMs,
+                    beatSeq = frame.beatSeq,
+                    beatStrength = frame.beatStrength,
+                    bpm = frame.bpm,
+                    beatConfidence = frame.beatConfidence,
                 )
             }
         }
+
+    /** 每个节拍钟拍点在 logcat 打一行 `ASMusicRhythm` 日志，便于真机核对 BPM 与拍间隔。 */
+    private fun logRhythmBeat(
+        analyzer: LegacyAudioAnalyzer,
+        frame: LegacyAudioFrame,
+        positionMs: Long,
+    ) {
+        if (frame.beatSeq == loggedBeatSeq) return
+        loggedBeatSeq = frame.beatSeq
+        if (frame.beatStrength <= 0f) return
+        Log.d(
+            "ASMusicRhythm",
+            "beat seq=${frame.beatSeq} bpm=${frame.bpm} confidence=${frame.beatConfidence} " +
+                "strength=${frame.beatStrength} epoch=${analyzer.epoch} streamMs=${frame.streamMs} positionMs=$positionMs",
+        )
+    }
 
     /** 每个起音在 logcat 打一行 `ASMusicRhythm` 时间轴日志：streamMs 与按播放位置换算的 target 的差值。 */
     private fun logRhythmOnset(
