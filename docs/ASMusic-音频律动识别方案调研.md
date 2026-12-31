@@ -199,7 +199,7 @@ Ellis 2007 的经典做法是自相关 × 对数高斯先验权重（人类有�
 | 批次 | 主题 | 状态 | 落点 |
 |---|---|---|---|
 | 1 | 频域起音特征 + AGC 归一化 | ✅ 已完成（代码提交 `ea5fc48`） | `SpectralFeatureExtractor`、`LegacyAudioAnalyzer`、`AudioEnergyFrame`、`MusicPulseState`；记录见 `docs/ASMusic-M3-Expressive-Redesign.md` 第 96 节。与 3.1 B 的实现差异：AGC 用对称 τ=1.5 s EMA 参考电平 + 24 dB 窗口（中心 0.7），谱通量用 z-score 归一（方差下限 0.25、前 52 帧 Welford 暖机、`z ≥ 3.0` 且 `rawFlux > max(0.05, 2×均值)`、不应期 70 ms），未加 SuperFlux ±1 bin 最大值滤波；起音峰值延后一帧确认，主频带按 flux/bin 数比较。 |
-| 2 | 时间轴对齐（按 `currentPosition` 取帧） | ⏳ 待开始 | 首批已在 `SpectralFeatures` / `AudioEnergyFrame` 预留 `streamMs`，环形缓冲与 epoch 尚未实现。 |
+| 2 | 时间轴对齐（按 `currentPosition` 取帧） | ✅ 已完成（代码提交 `c0167e8`） | `AudioTimeline`（`expressive-ui` 纯 Kotlin）、`LegacyAudioAnalyzer`、`LegacyMusicAdapter`；记录见 `docs/ASMusic-M3-Expressive-Redesign.md` 第 97 节。实现细节：环形缓冲 256 帧（约 3 s），`onConfigure/onFlush/onReset` 都会 `epoch++` 并清空；每 epoch 首次取帧时以当次 `currentPosition` 锚定 `baseMs`，`target = max(0, position − baseMs)` 二分取最近帧，越界钳到最旧/最新帧（空缓冲回退最新帧）；`LegacyMusicAdapter.audioPort` 调 `analyzer.frameAtPlaybackPosition(positionMs)`，透传 `latestMs` 并输出 `ASMusicRhythm` 日志（`epoch/streamMs/latestMs/positionMs/baseMs/targetMs/diffMs`）。 |
 | 3 | 因果节拍钟（自相关测速 + PLL） | ⏳ 待开始 | 对应 3.2。 |
 | 4 | 视觉映射重做（节拍脉冲 + 快攻慢放包络） | ⏳ 待开始 | 对应 2.3 / 3.2 的视觉映射建议；当前波纹仍为旧 1.05–1.75 s 慢环参数。 |
 | 5 | 离线预分析（Essentia BPM/grid） | ☐ 可选，未评估 | 对应 3.3，前四批验收后再定。 |
