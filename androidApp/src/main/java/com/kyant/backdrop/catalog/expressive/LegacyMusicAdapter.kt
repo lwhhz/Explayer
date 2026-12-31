@@ -12,6 +12,7 @@ import android.util.Log
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.asAndroidBitmap
 import com.asmusic.expressive.ui.audio.AudioFormatMergePolicy
+import com.asmusic.expressive.ui.audio.RhythmGridClock
 import com.asmusic.expressive.ui.local.LocalFolderTrack
 import com.asmusic.expressive.ui.local.LocalFolderTree
 import com.asmusic.expressive.ui.port.AccountUi
@@ -91,6 +92,7 @@ import com.kyant.backdrop.catalog.LegacyPcmFormat
 import com.kyant.backdrop.catalog.LocalEmbeddedArtwork
 import com.kyant.backdrop.catalog.LocalPlaybackPolicy
 import com.kyant.backdrop.catalog.LocalSidecarLyrics
+import com.kyant.backdrop.catalog.MusicPlayer
 import com.kyant.backdrop.catalog.MusicRuntime
 import com.kyant.backdrop.catalog.PlaybackOrigin
 import com.kyant.backdrop.catalog.PlaybackService
@@ -132,6 +134,7 @@ import com.kyant.backdrop.catalog.appstore.music.platformKey
 import com.kyant.backdrop.catalog.appstore.music.syntheticSongId
 import com.kyant.backdrop.catalog.parseLrc
 import com.kyant.backdrop.catalog.parsePlainLyric
+import com.kyant.backdrop.catalog.rhythm.RhythmGridRequest
 import com.kyant.backdrop.catalog.tags.LocalTagStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -682,7 +685,17 @@ class LegacyMusicAdapter(
 
     private var loggedOnsetSeq = 0
 
-    private var loggedBeatSeq = 0
+    private val rhythmGridClock = RhythmGridClock()
+
+    /** 当前已绑定到节拍时钟的离线网格键；null 表示实时节拍钟模式。 */
+    private var rhythmAttachedGridKey: String? = null
+
+    private var rhythmLastClockBeatSeq = 0
+
+    private var rhythmLastRealtimeBeatSeq = 0
+
+    /** 对外输出的统一拍点序号：跨离线 / 实时切换保持单调，避免序号冲突误触发脉冲。 */
+    private var rhythmOutputBeatSeq = 0
 
     private val audioPort =
         AudioReactivePort {
@@ -695,7 +708,75 @@ class LegacyMusicAdapter(
                 // 分析点在 AudioTrack 之前，最新帧比声音早 0.25–0.75 s；按真实播放位置取对应的历史帧。
                 val frame = analyzer.frameAtPlaybackPosition(positionMs) ?: analyzer.frame()
                 logRhythmOnset(analyzer, frame, positionMs)
-                logRhythmBeat(analyzer, frame, positionMs)
+
+                val activeGrid =
+                    MusicRuntime.rhythmGridsOrNull()?.active?.takeIf { it.songId == state.currentSong?.id && it.grid.isValid }
+                var outBeatSeq = rhythmOutputBeatSeq
+                var outBeatStrength = 0f
+                var outBpm = frame.bpm
+                var outBeatConfidence = frame.beatConfidence
+                var loggedSource: String? = null
+                if (activeGrid != null) {
+                    outBpm = rhythmGridClock.bpm.takeIf { rhythmAttachedGridKey == activeGrid.key } ?: activeGrid.grid.bpm
+                    outBeatConfidence = activeGrid.grid.confidence
+                    if (rhythmAttachedGridKey != activeGrid.key) {
+                        // 离线网格首次就绪 / 换曲：重锚并只推进序号、强度 0，UI 对齐序号但不补发脉冲。
+                        rhythmGridClock.attach(activeGrid.grid, positionMs)
+                        rhythmAttachedGridKey = activeGrid.key
+                        rhythmLastClockBeatSeq = rhythmGridClock.beatSeq
+                        rhythmOutputBeatSeq++
+                        outBeatSeq = rhythmOutputBeatSeq
+                        outBeatStrength = 0f
+                        outBpm = rhythmGridClock.bpm
+                        outBeatConfidence = rhythmGridClock.beatConfidence
+                    } else {
+                        val playing = runCatching { runtimePlayer.exoPlayer.isPlaying }.getOrDefault(false)
+                        rhythmGridClock.onPosition(positionMs, playing)
+                        outBpm = rhythmGridClock.bpm
+                        outBeatConfidence = rhythmGridClock.beatConfidence
+                        if (rhythmGridClock.beatSeq != rhythmLastClockBeatSeq) {
+                            rhythmLastClockBeatSeq = rhythmGridClock.beatSeq
+                            rhythmOutputBeatSeq++
+                            outBeatSeq = rhythmOutputBeatSeq
+                            outBeatStrength = rhythmGridClock.beatStrength
+                            if (outBeatStrength > 0f) loggedSource = "offline"
+                        } else {
+                            outBeatSeq = rhythmOutputBeatSeq
+                            outBeatStrength = rhythmGridClock.beatStrength
+                        }
+                    }
+                } else {
+                    if (rhythmAttachedGridKey != null) {
+                        // 离线网格失效（切歌 / 请求变化）：切回实时节拍钟，只对齐序号不补发旧拍。
+                        rhythmGridClock.detach()
+                        rhythmAttachedGridKey = null
+                        rhythmLastRealtimeBeatSeq = frame.beatSeq
+                        rhythmOutputBeatSeq++
+                        outBeatSeq = rhythmOutputBeatSeq
+                        outBeatStrength = 0f
+                    } else if (frame.beatSeq != rhythmLastRealtimeBeatSeq) {
+                        rhythmLastRealtimeBeatSeq = frame.beatSeq
+                        rhythmOutputBeatSeq++
+                        outBeatSeq = rhythmOutputBeatSeq
+                        outBeatStrength = frame.beatStrength
+                        if (outBeatStrength > 0f) loggedSource = "realtime"
+                    } else {
+                        outBeatSeq = rhythmOutputBeatSeq
+                        outBeatStrength = frame.beatStrength
+                    }
+                }
+                if (loggedSource != null) {
+                    logRhythmBeat(
+                        source = loggedSource,
+                        beatSeq = outBeatSeq,
+                        bpm = outBpm,
+                        beatConfidence = outBeatConfidence,
+                        beatStrength = outBeatStrength,
+                        epoch = analyzer.epoch,
+                        streamMs = frame.streamMs,
+                        positionMs = positionMs,
+                    )
+                }
                 AudioEnergyFrame(
                     level = frame.level,
                     bass = frame.bass,
@@ -707,27 +788,29 @@ class LegacyMusicAdapter(
                     onsetBand = frame.onsetBand,
                     onsetSeq = frame.onsetSeq,
                     streamMs = frame.streamMs,
-                    beatSeq = frame.beatSeq,
-                    beatStrength = frame.beatStrength,
-                    bpm = frame.bpm,
-                    beatConfidence = frame.beatConfidence,
+                    beatSeq = outBeatSeq,
+                    beatStrength = outBeatStrength,
+                    bpm = outBpm,
+                    beatConfidence = outBeatConfidence,
                 )
             }
         }
 
-    /** 每个节拍钟拍点在 logcat 打一行 `ASMusicRhythm` 日志，便于真机核对 BPM 与拍间隔。 */
+    /** 每个对外拍点在 logcat 打一行 `ASMusicRhythm` 日志，`source` 区分离线网格与实时节拍钟。 */
     private fun logRhythmBeat(
-        analyzer: LegacyAudioAnalyzer,
-        frame: LegacyAudioFrame,
+        source: String,
+        beatSeq: Int,
+        bpm: Float,
+        beatConfidence: Float,
+        beatStrength: Float,
+        epoch: Int,
+        streamMs: Float,
         positionMs: Long,
     ) {
-        if (frame.beatSeq == loggedBeatSeq) return
-        loggedBeatSeq = frame.beatSeq
-        if (frame.beatStrength <= 0f) return
         Log.d(
             "ASMusicRhythm",
-            "beat seq=${frame.beatSeq} bpm=${frame.bpm} confidence=${frame.beatConfidence} " +
-                "strength=${frame.beatStrength} epoch=${analyzer.epoch} streamMs=${frame.streamMs} positionMs=$positionMs",
+            "beat seq=$beatSeq source=$source bpm=$bpm confidence=$beatConfidence " +
+                "strength=$beatStrength epoch=$epoch streamMs=$streamMs positionMs=$positionMs",
         )
     }
 
@@ -764,6 +847,7 @@ class LegacyMusicAdapter(
         if (song == null || currentTrack == null) {
             audioInfoGeneration++
             audioInfoFlow.value = PlayerAudioInfoUi()
+            MusicRuntime.rhythmGridsOrNull()?.prepare(null)
             return
         }
         val generation = ++audioInfoGeneration
@@ -776,6 +860,16 @@ class LegacyMusicAdapter(
         val localLike = sourceKind == AudioSourceKindUi.LocalFile || sourceKind == AudioSourceKindUi.DownloadedFile
         val fileUri = resolveLocalFileUri(song, runtimeRaw, sourceKind)
         val fingerprint = if (localLike && fileUri != null) resolveLocalFingerprint(song, fileUri) else null
+        MusicRuntime.rhythmGridsOrNull()?.prepare(
+            buildRhythmGridRequest(
+                song = song,
+                sourceKind = sourceKind,
+                fileUri = fileUri,
+                fingerprint = fingerprint,
+                quality = quality,
+                player = player,
+            ),
+        )
         val tagStore = LocalTagStore.get(appContext)
         val cachedTag =
             if (localLike && fileUri != null && fingerprint != null) {
@@ -942,6 +1036,62 @@ class LegacyMusicAdapter(
     ): LocalFileFingerprint? =
         runCatching { queryLocalFileFingerprint(appContext, uri) }.getOrNull()
             ?: if (song.sizeBytes > 0L) LocalFileFingerprint(song.sizeBytes, song.localFileModifiedMs) else null
+
+    /**
+     * 为离线节拍预分析生成请求：本地 / 已下载曲目用文件 URI + 指纹，完整播放缓存用 SimpleCache 导出描述，
+     * 在线流不预分析（保持实时节拍钟）。返回 null 时由管理器解绑并回退实时链路。
+     */
+    private fun buildRhythmGridRequest(
+        song: Song,
+        sourceKind: AudioSourceKindUi,
+        fileUri: String?,
+        fingerprint: LocalFileFingerprint?,
+        quality: SongQuality?,
+        player: MusicPlayer?,
+    ): RhythmGridRequest? =
+        when (sourceKind) {
+            AudioSourceKindUi.LocalFile, AudioSourceKindUi.DownloadedFile -> {
+                val uri = fileUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                if (uri == null || fingerprint == null || (uri.scheme != "content" && uri.scheme != "file")) {
+                    null
+                } else {
+                    RhythmGridRequest(
+                        songId = song.id,
+                        cacheUri = fileUri,
+                        sizeBytes = fingerprint.sizeBytes,
+                        modifiedMs = fingerprint.modifiedMs,
+                        durationMs = song.durationMs,
+                        fileUri = uri,
+                        label = song.name,
+                    )
+                }
+            }
+
+            AudioSourceKindUi.PlaybackCache -> {
+                val qualityLevel = quality?.level ?: state.currentQuality?.level
+                val export =
+                    qualityLevel?.let { level ->
+                        runCatching { player?.cachedAudioExport(song.id, level) }.getOrNull()
+                    }
+                if (qualityLevel == null || export == null) {
+                    null
+                } else {
+                    RhythmGridRequest(
+                        songId = song.id,
+                        cacheUri = "cache|${export.cacheKey}|${export.sourceUrl}|${export.totalBytes}",
+                        sizeBytes = export.totalBytes,
+                        modifiedMs = 0L,
+                        durationMs = song.durationMs,
+                        cacheExport = export,
+                        label = song.name,
+                    )
+                }
+            }
+
+            else -> {
+                null
+            }
+        }
 
     private fun displayFileLocation(uri: String?): String? {
         val clean = uri?.trim()?.takeIf { it.isNotEmpty() } ?: return null

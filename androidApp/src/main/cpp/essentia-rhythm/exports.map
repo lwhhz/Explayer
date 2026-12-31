@@ -1,0 +1,6 @@
+{
+  global:
+    Java_com_kyant_backdrop_catalog_rhythm_EssentiaRhythmBridge_*;
+  local:
+    *;
+};

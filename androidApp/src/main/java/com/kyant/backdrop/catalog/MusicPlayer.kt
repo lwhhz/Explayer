@@ -72,6 +72,15 @@ data class RuntimeAudioFormat(
     val sourceUri: String = "",
 )
 
+/** 完整播放缓存条目的只读导出描述，供离线节拍分析临时落盘后解码（不影响播放缓存本身）。 */
+data class CachedAudioExport(
+    val cacheKey: String,
+    val sourceUrl: String,
+    val totalBytes: Long,
+)
+
+private const val MAX_CACHE_EXPORT_BYTES: Long = 256L * 1024L * 1024L
+
 enum class PlaybackOrigin {
     Local,
     Cached,
@@ -350,6 +359,62 @@ class MusicPlayer(
                 cacheManifest.markComplete(key, url, total)
             }
         }.onFailure { cacheManifest.remove(key) }
+    }
+
+    /** 读取完整缓存的导出描述；只有 manifest 完整且 SimpleCache 覆盖全量数据时才返回。 */
+    fun cachedAudioExport(
+        songId: Long,
+        quality: String,
+    ): CachedAudioExport? {
+        val key = cacheKey(songId, quality)
+        val entry = cacheManifest.get(key)?.takeIf { it.complete && it.totalBytes > 0L } ?: return null
+        val complete = runCatching { audioCache.isCached(key, 0L, entry.totalBytes) }.getOrDefault(false)
+        if (!complete) {
+            cacheManifest.remove(key)
+            return null
+        }
+        return CachedAudioExport(key, entry.url, entry.totalBytes)
+    }
+
+    /**
+     * 把完整缓存的音频字节复制到 [dest]，供后台离线节拍分析解码。
+     * 只应在 [cachedAudioExport] 确认全量缓存后调用；失败时清理目标文件并返回 false，回退实时节拍钟。
+     */
+    fun copyCachedAudio(
+        export: CachedAudioExport,
+        dest: File,
+    ): Boolean {
+        val dataSource = cacheDataSourceFactory.createDataSource()
+        val url = export.sourceUrl.ifBlank { "https://cache.local/${export.cacheKey}" }
+        val spec =
+            DataSpec
+                .Builder()
+                .setUri(Uri.parse(url))
+                .setKey(export.cacheKey)
+                .build()
+        var total = 0L
+        return try {
+            dest.parentFile?.mkdirs()
+            dataSource.open(spec)
+            dest.outputStream().use { out ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val read = dataSource.read(buffer, 0, buffer.size)
+                    if (read == -1) break
+                    total += read
+                    if (total > export.totalBytes || total > MAX_CACHE_EXPORT_BYTES) {
+                        throw IllegalStateException("cache export size mismatch")
+                    }
+                    out.write(buffer, 0, read)
+                }
+            }
+            total == export.totalBytes && dest.length() == export.totalBytes
+        } catch (_: Throwable) {
+            runCatching { dest.delete() }
+            false
+        } finally {
+            runCatching { dataSource.close() }
+        }
     }
 
     /** 播放器里是否已经装了一个媒体项（冷启动恢复的歌曲还没装，需要先起播）。 */

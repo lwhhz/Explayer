@@ -26,6 +26,8 @@ AGPL-3.0 第 13 条要求向通过网络与程序交互的用户提供源码。�
 | Node.js Mobile | 见 `assets/node` | MIT 等 | JS 音源运行时 | 预编译二进制 |
 | [amlv](https://github.com/dokar3/amlv) | 见 `assets/amlv/LICENSE.txt` | Apache-2.0 | 已停用的原生歌词视图（保留代码与许可） | 源码 |
 | [backdrop](https://github.com/Kyant0/AndroidLiquidGlass) | — | Apache-2.0 | 液态玻璃组件 | 源码 |
+| [Essentia](https://github.com/MTG/essentia) | 2.1-beta5 | **AGPL-3.0**（与本项目一致） | 离线节拍预分析（`RhythmExtractor2013` multifeature，最小裁剪 27 个算法） | 预编译 `libessentia_rhythm.so`（arm64-v8a），JNI 源码与重编说明见 `androidApp/src/main/cpp/essentia-rhythm/` |
+| [KissFFT](https://github.com/mborgerding/kissfft) | kiss_fft130（Essentia 内置） | BSD-3-Clause | Essentia `FFTK` / `IFFTK` 的 FFT 实现 | 编入 `libessentia_rhythm.so`，未修改 |
 
 | [酷狗 KRC 歌词接口](https://www.kugou.com/) | 非官方接口 | **实验性、默认关闭** | 逐字歌词兜底（按歌名/歌手/时长检索） | 运行时按需请求，仅本机缓存，不随包分发 |
 

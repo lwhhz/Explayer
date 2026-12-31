@@ -2,6 +2,7 @@ package com.kyant.backdrop.catalog
 
 import android.content.Context
 import com.kyant.backdrop.catalog.appstore.music.MusicServices
+import com.kyant.backdrop.catalog.rhythm.RhythmGridManager
 
 /**
  * Application-scoped music runtime owned by [PlaybackService] / the process,
@@ -13,6 +14,8 @@ internal object MusicRuntime {
     @Volatile private var bridge: MusicBridgeImpl? = null
 
     @Volatile private var player: MusicPlayer? = null
+
+    @Volatile private var rhythmGrids: RhythmGridManager? = null
 
     @Synchronized
     fun ensure(context: Context): MusicBridgeImpl {
@@ -41,6 +44,7 @@ internal object MusicRuntime {
         runtimePlayer.onPlaybackTick = {
             (MusicServices.bridge as? MusicBridgeImpl)?.onPlayerPlaybackTick()
         }
+        rhythmGrids = RhythmGridManager(app, runtimePlayer)
         val created =
             MusicBridgeImpl(
                 app,
@@ -63,10 +67,14 @@ internal object MusicRuntime {
 
     fun playerOrNull(): MusicPlayer? = player
 
+    fun rhythmGridsOrNull(): RhythmGridManager? = rhythmGrids
+
     @Synchronized
     fun release() {
         val current = bridge ?: return
         bridge = null
+        rhythmGrids?.release()
+        rhythmGrids = null
         runCatching { current.release() }
         player = null
         MusicServices.resetBridge()
