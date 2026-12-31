@@ -17,9 +17,11 @@ import com.asmusic.expressive.ui.design.MusicPulseState
 import kotlin.math.pow
 
 /**
- * Theme-colored ripples that follow the cover's silhouette. Each ring is tied to an audio onset
- * emitted by [MusicPulseState]: loud hits spawn larger, brighter, longer-lived ripples; quiet
- * passages stay still instead of pulsing on a fixed beat.
+ * Theme-colored short ripples that follow the cover's silhouette. Each ring is tied to one
+ * tracked beat emitted by [MusicPulseState] and lives only 300–500 ms: it expands quickly from
+ * 1.03× to 1.12–1.20× with a crisp fade (alpha ≤ 0.7), so every beat reads as a clean pop instead
+ * of stacking long-lived rings. Stronger beats are slightly larger and brighter; quiet passages
+ * stay still because the beat clock stops emitting beats when confidence drops.
  */
 @Composable
 internal fun CoverRipple(
@@ -39,24 +41,25 @@ internal fun CoverRipple(
         val outline = shape.createOutline(size, layoutDirection, this)
         val path = Path().apply { addOutline(outline) }
         val center = Offset(size.width / 2f, size.height / 2f)
-        val baseStroke = 2.4.dp.toPx()
+        val baseStroke = 2.6.dp.toPx()
         for (ripple in ripples) {
             val age = clock - ripple.bornAt
             val phase = (age / ripple.lifetime).coerceIn(0f, 1f)
             if (age < 0f || phase >= 1f) continue
-            val eased = 1f - (1f - phase) * (1f - phase)
-            val maxScale = 1.28f + 0.30f * ripple.strength
-            val scale = 1.015f + (maxScale - 1.015f) * eased
+            val remaining = 1f - phase
+            val eased = 1f - remaining * remaining * remaining
+            val maxScale = 1.12f + 0.08f * ripple.strength
+            val scale = 1.03f + (maxScale - 1.03f) * eased
             val alpha =
-                ((1f - phase).pow(1.4f) * (0.30f + 0.42f * ripple.strength)).coerceIn(0f, 0.76f)
+                (remaining.pow(1.15f) * (0.34f + 0.34f * ripple.strength)).coerceIn(0f, 0.7f)
             if (alpha <= 0.008f) continue
             val color =
                 when (ripple.band) {
                     0 -> primary.copy(alpha = alpha)
-                    1 -> tertiary.copy(alpha = alpha * 0.9f)
+                    1 -> tertiary.copy(alpha = alpha * 0.92f)
                     else -> tertiary.copy(alpha = alpha * 0.78f)
                 }
-            val stroke = baseStroke * (0.72f + 0.55f * ripple.strength)
+            val stroke = baseStroke * (0.8f + 0.45f * ripple.strength)
             withTransform({ scale(scaleX = scale, scaleY = scale, pivot = center) }) {
                 drawPath(
                     path = path,

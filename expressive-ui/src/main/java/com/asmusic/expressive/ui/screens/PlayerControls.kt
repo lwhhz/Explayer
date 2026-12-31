@@ -370,7 +370,8 @@ private fun GiantSkipButton(
                 .graphicsLayer {
                     val energy = pulse?.energy ?: 0f
                     val onset = pulse?.onset ?: 0f
-                    val scale = breathScale * (1f + 0.012f * energy + 0.022f * onset)
+                    val beatPulse = pulse?.beatPulse ?: 0f
+                    val scale = breathScale * (1f + 0.018f * energy + 0.04f * beatPulse + 0.012f * onset)
                     scaleX = scale
                     scaleY = scale
                 }.semantics(mergeDescendants = true) { role = Role.Button },
